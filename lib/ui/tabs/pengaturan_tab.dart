@@ -5,7 +5,6 @@ import '../../app/store.dart';
 import '../../app/theme.dart';
 import '../../core/formatters.dart';
 import '../../core/models.dart';
-import '../sync_sheet.dart';
 
 class PengaturanTab extends StatefulWidget {
   final GoRichStore store;
@@ -396,31 +395,21 @@ class _PengaturanTabState extends State<PengaturanTab> {
                               fontWeight: FontWeight.w700,
                               fontFamily: 'monospace')),
                       Text(
-                        store.pendingCount > 0
-                            ? '🟡 ${store.pendingCount} catatan lokal baru'
-                            : '🟢 Tersinkron ${fmtTimeHm(p.lastSyncAt)}',
+                        store.isPeerOnline
+                            ? '🟢 Pasangan aktif di Wi-Fi (Auto-Sync)'
+                            : (store.pendingCount > 0
+                                ? '🟡 ${store.pendingCount} catatan lokal baru'
+                                : '🟢 Tersinkron ${fmtTimeHm(p.lastSyncAt)}'),
                         style: TextStyle(
                             fontSize: 12, color: Theme.of(context).hintColor),
                       ),
                       const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          OutlinedButton(
-                            onPressed: widget.onOpenSync,
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            child: const Text('Sinkronkan'),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => showJoinRoomDialog(context, store),
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            child: const Text('Gabung'),
-                          ),
-                        ],
+                      OutlinedButton(
+                        onPressed: widget.onOpenSync,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('Hubungkan & Auto-Sync'),
                       ),
                     ],
                   ),

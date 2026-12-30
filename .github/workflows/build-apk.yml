@@ -96,13 +96,14 @@ jobs:
           name: GoRich-APK
           path: GoRich.apk
 
-      - name: Publish Release v1.2.0 with GoRich.apk
+      - name: Publish Release v1.3.0 with GoRich.apk
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: GoRich v1.2.0 (Fix Sinkronisasi 2 HP & Beranda Ringkas)
+          tag_name: v1.3.0
+          name: GoRich v1.3.0 (Pairing 1-Klik & Auto-Sync Wi-Fi Selalu Update)
           body: |
-            Update **GoRich · Catat bersama v1.2.0** (Flutter + SQLite):
-            - **Perbaikan Sinkronisasi 2 HP:** fitur **Gabung Ruang Pasangan** pakai Kode Gabung (`GR-XXXXXX-PIN`), sinkronisasi Wi-Fi/Hotspot **otomatis tanpa ketik IP** (UDP discovery + cleartext LAN Android), serta kirim/gabung paket `.gorichsync` via WhatsApp dengan kunci ruang yang sama.
-            - **Beranda lebih bersih:** daftar riwayat yang duplikat dengan Chat dihapus (diganti shortcut ringkas ke tab Chat).
+            Update **GoRich · Catat bersama v1.3.0** (Flutter + SQLite):
+            - **Hubungkan 2 HP 1 Klik (Tanpa Ketik Kode/IP):** HP 1 cukup klik **Undang (HP 1)**, HP 2 klik **Cari (HP 2)** → langsung ditemukan dan terhubung di Wi-Fi/Hotspot yang sama.
+            - **Auto-Sync Selalu Update di Wi-Fi yang Sama:** selama kedua HP berada di Wi-Fi/Hotspot yang sama dan GoRich terbuka, catatan baru/edit/hapus otomatis tersinkron dua arah dalam hitungan detik tanpa klik tombol lagi.
+            - Tetap hemat baterai (otomatis jeda saat aplikasi ditutup ke background) dan tetap punya cadangan kirim/gabung via WhatsApp saat beda jaringan.
           files: GoRich.apk

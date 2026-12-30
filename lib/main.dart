@@ -22,19 +22,32 @@ class GoRichApp extends StatefulWidget {
   State<GoRichApp> createState() => _GoRichAppState();
 }
 
-class _GoRichAppState extends State<GoRichApp> {
+class _GoRichAppState extends State<GoRichApp> with WidgetsBindingObserver {
   late final GoRichStore _store;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _store = GoRichStore(AppDb());
     _store.init();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_store.ready) return;
+    if (state == AppLifecycleState.resumed) {
+      _store.startAutoWifiSync();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _store.pauseAutoWifiSync();
+    }
+  }
+
+  @override
   void dispose() {
-    _store.lanSync.stopHost();
+    WidgetsBinding.instance.removeObserver(this);
+    _store.lanSync.stopAll();
     _store.dispose();
     super.dispose();
   }
@@ -70,6 +83,7 @@ class _HomeShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final pend = store.pendingCount;
+    final online = store.isPeerOnline;
 
     final tabs = [
       BerandaTab(
@@ -84,6 +98,14 @@ class _HomeShell extends StatelessWidget {
         onOpenSync: () => showSyncSheet(context, store),
       ),
     ];
+
+    final stripText = store.syncingNow
+        ? '🔵 Menyinkronkan otomatis di Wi-Fi…'
+        : (pend > 0
+            ? '🟡 Menunggu sinkronisasi · $pend baru (${rp(store.pendingExpenseTotal)})'
+            : (online
+                ? '🟢 Pasangan aktif di Wi-Fi · Selalu update (${fmtTimeHm(store.profile.lastSyncAt)})'
+                : '🟢 Tersinkron pukul ${fmtTimeHm(store.profile.lastSyncAt)} · Auto-sync Wi-Fi siap'));
 
     return Scaffold(
       appBar: AppBar(
@@ -156,11 +178,13 @@ class _HomeShell extends StatelessWidget {
                     : (dark ? const Color(0xFF113026) : const Color(0xFFEAF7F1)),
                 border: Border(
                   top: BorderSide(
-                      color:
-                          Theme.of(context).dividerColor.withValues(alpha: 0.25)),
+                      color: Theme.of(context)
+                          .dividerColor
+                          .withValues(alpha: 0.25)),
                   bottom: BorderSide(
-                      color:
-                          Theme.of(context).dividerColor.withValues(alpha: 0.25)),
+                      color: Theme.of(context)
+                          .dividerColor
+                          .withValues(alpha: 0.25)),
                 ),
               ),
               child: Row(
@@ -168,11 +192,7 @@ class _HomeShell extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      store.syncingNow
-                          ? '🔵 Menyinkronkan…'
-                          : (pend > 0
-                              ? '🟡 Menunggu sinkronisasi · $pend baru (${rp(store.pendingExpenseTotal)})'
-                              : '🟢 Tersinkron pukul ${fmtTimeHm(store.profile.lastSyncAt)} · SQLite lokal'),
+                      stripText,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,

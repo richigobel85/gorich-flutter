@@ -30,9 +30,10 @@ class GoRichStore extends ChangeNotifier {
   List<TxItem> rows = [];
   List<ChatNote> chatNotes = [];
 
-  ({String ip, int port})? lanHostInfo;
-
   GoRichStore(this.db);
+
+  bool get isPeerOnline => lanSync.isPeerOnline;
+  bool get isInviting => lanSync.inviting;
 
   List<TxItem> get unsyncedRows => rows.where((r) => r.isUnsynced).toList();
   int get pendingCount => unsyncedRows.length;
@@ -62,6 +63,32 @@ class GoRichStore extends ChangeNotifier {
     activePerson = profile.role;
     ready = true;
     notifyListeners();
+    await startAutoWifiSync();
+  }
+
+  Future<void> startAutoWifiSync() async {
+    await lanSync.startAutoPeer(
+      db: db,
+      onSynced: (merged) async {
+        await reload();
+      },
+      onPeerChanged: () {
+        notifyListeners();
+      },
+    );
+    notifyListeners();
+  }
+
+  Future<void> pauseAutoWifiSync() async {
+    await lanSync.stopAll();
+    notifyListeners();
+  }
+
+  void _triggerBackgroundPush() {
+    if (!lanSync.isPeerOnline) return;
+    lanSync.pushToKnownPeer(db).then((merged) async {
+      if (merged != null) await reload();
+    });
   }
 
   Future<void> reload() async {
@@ -132,16 +159,68 @@ class GoRichStore extends ChangeNotifier {
     );
     await db.saveProfile(profile);
     notifyListeners();
+    _triggerBackgroundPush();
   }
 
-  /// Parses either "GR-482910-4829" or separate roomId + pin and joins partner's room.
+  // ---- 1-Click Wi-Fi Pairing & Manual Code Pairing ----
+
+  Future<void> toggleOneClickInvite() async {
+    if (lanSync.inviting) {
+      lanSync.stopInviteBroadcast();
+      notifyListeners();
+      return;
+    }
+    if (!lanSync.isRunning) await startAutoWifiSync();
+    await lanSync.startInviteBroadcast(db, () => notifyListeners());
+    notifyListeners();
+  }
+
+  Future<DiscoveredInvite?> findPartnerInvite() async {
+    return await lanSync.listenForInvite(timeout: const Duration(seconds: 6));
+  }
+
+  Future<int> acceptDiscoveredInvite({
+    required DiscoveredInvite invite,
+    required int role,
+    required bool clearLocalData,
+  }) async {
+    await db.joinPartnerRoom(
+      roomId: invite.roomId,
+      roomPin: invite.roomPin,
+      role: role,
+      clearLocalData: clearLocalData,
+    );
+    await reload();
+    activePerson = role;
+    await startAutoWifiSync();
+
+    // Immediately pull partner's data over Wi-Fi!
+    if (invite.port > 0) {
+      syncingNow = true;
+      notifyListeners();
+      try {
+        final merged = await lanSync.syncWithPeer(
+          db,
+          invite.ip,
+          invite.port,
+          profile.syncSecret,
+        );
+        await reload();
+        return merged;
+      } finally {
+        syncingNow = false;
+        notifyListeners();
+      }
+    }
+    return 0;
+  }
+
   Future<String?> joinPartnerRoom({
     required String rawCode,
     required int role,
     required bool clearLocalData,
   }) async {
     final cleaned = rawCode.trim().toUpperCase().replaceAll(' ', '');
-    // Accept formats: "GR-482910-4829" or "GR482910-4829" or "GR-482910:4829"
     final m = RegExp(r'^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,8})$')
         .firstMatch(cleaned);
     if (m == null) {
@@ -151,8 +230,6 @@ class GoRichStore extends ChangeNotifier {
     if (!roomId.startsWith('GR-')) roomId = 'GR-${roomId.substring(2)}';
     final pin = m.group(2)!;
 
-    await lanSync.stopHost();
-    lanHostInfo = null;
     await db.joinPartnerRoom(
       roomId: roomId,
       roomPin: pin,
@@ -161,7 +238,7 @@ class GoRichStore extends ChangeNotifier {
     );
     await reload();
     activePerson = role;
-    notifyListeners();
+    await startAutoWifiSync();
     return null;
   }
 
@@ -178,26 +255,19 @@ class GoRichStore extends ChangeNotifier {
       await db.saveProfile(profile);
     }
     await reload();
+    _triggerBackgroundPush();
   }
 
   Future<void> deleteTransaction(String id) async {
     await db.softDeleteTransaction(id);
     await reload();
-  }
-
-  Future<int> markSyncedNow() async {
-    syncingNow = true;
-    notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    final count = await db.markAllSynced();
-    syncingNow = false;
-    await reload();
-    return count;
+    _triggerBackgroundPush();
   }
 
   Future<void> saveGoal(GoalItem g) async {
     await db.upsertGoal(g);
     await reload();
+    _triggerBackgroundPush();
   }
 
   Future<String?> deleteGoal(String id) async {
@@ -208,17 +278,20 @@ class GoRichStore extends ChangeNotifier {
     }
     await db.softDeleteGoal(id);
     await reload();
+    _triggerBackgroundPush();
     return null;
   }
 
   Future<void> addFixedExpense(FixedExpenseRule r) async {
     await db.upsertFixedExpense(r);
     await reload();
+    _triggerBackgroundPush();
   }
 
   Future<void> deleteFixedExpense(String id) async {
     await db.softDeleteFixedExpense(id);
     await reload();
+    _triggerBackgroundPush();
   }
 
   Future<void> recordFixedExpense(FixedExpenseRule rec) async {
@@ -300,54 +373,37 @@ class GoRichStore extends ChangeNotifier {
     await reload();
   }
 
-  // ---- Zero-Server 2-Phone Sync ----
-
-  Future<({String ip, int port})> toggleLanHost() async {
-    if (lanSync.isHosting) {
-      await lanSync.stopHost();
-      lanHostInfo = null;
-      notifyListeners();
-      return (ip: '', port: 0);
-    }
-    final info = await lanSync.startHost(
-      db,
-      roomId: profile.roomId,
-      deviceId: profile.deviceId,
-      syncSecret: profile.syncSecret,
-      onSynced: (_) => reload(),
-    );
-    lanHostInfo = info;
-    notifyListeners();
-    return info;
-  }
-
-  Future<int> autoDiscoverAndSyncLan() async {
+  /// Manual 1-tap "Sinkronkan Sekarang" over Wi-Fi
+  Future<int> syncNowOverWifi() async {
     syncingNow = true;
     notifyListeners();
     try {
-      final peer = await lanSync.discoverPeer(
-        roomId: profile.roomId,
-        myDeviceId: profile.deviceId,
-      );
-      if (peer == null) {
-        throw Exception(
-            'HP pasangan tidak terdeteksi otomatis. Pastikan HP pasangan sudah klik "Tunggu Koneksi (Wi-Fi)" di Wi-Fi/Hotspot yang sama, atau masukkan IP & Port manual di bawah.');
+      if (!lanSync.isRunning) await startAutoWifiSync();
+      if (lanSync.isPeerOnline) {
+        final merged = await lanSync.pushToKnownPeer(db);
+        if (merged != null) {
+          await reload();
+          return merged;
+        }
       }
-      final merged = await lanSync.syncWithPeer(
-        db,
-        peer.ip,
-        peer.port,
-        profile.syncSecret,
-      );
-      await reload();
-      return merged;
+      // Wait briefly for heartbeat discovery
+      await Future<void>.delayed(const Duration(seconds: 4));
+      if (lanSync.isPeerOnline) {
+        final merged = await lanSync.pushToKnownPeer(db);
+        if (merged != null) {
+          await reload();
+          return merged;
+        }
+      }
+      throw Exception(
+          'HP pasangan belum terdeteksi di Wi-Fi yang sama. Pastikan GoRich sedang terbuka di kedua HP dan sudah terhubung ruang yang sama.');
     } finally {
       syncingNow = false;
       notifyListeners();
     }
   }
 
-  Future<int> syncOverLan(String ip, int port) async {
+  Future<int> syncOverLanManual(String ip, int port) async {
     syncingNow = true;
     notifyListeners();
     try {
@@ -370,7 +426,7 @@ class GoRichStore extends ChangeNotifier {
     await Share.shareXFiles(
       [XFile(f.path)],
       text:
-          'Paket sinkronisasi GoRich (Ruang ${profile.roomId}). Buka GoRich → Sinkronkan → Gabung Paket.',
+          'Paket sinkronisasi GoRich (Ruang ${profile.roomId}). Buka GoRich → Sinkronkan → Gabung dari WA.',
     );
   }
 

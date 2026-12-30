@@ -40,6 +40,20 @@ class AppDb {
     return _db!;
   }
 
+  /// Compact fingerprint of all synced tables (does NOT change on markAllSynced).
+  Future<String> computeDataRev() async {
+    final d = await db;
+    final txRes = await d.rawQuery(
+        'SELECT COALESCE(MAX(updated_at),0) AS m, COUNT(*) AS c FROM transactions');
+    final gRes = await d.rawQuery(
+        'SELECT COALESCE(MAX(updated_at),0) AS m, COUNT(*) AS c FROM goals');
+    final rRes = await d.rawQuery(
+        'SELECT COALESCE(MAX(updated_at),0) AS m, COUNT(*) AS c FROM recurring_rules');
+    final pRes = await d.rawQuery(
+        'SELECT COALESCE(updated_at,0) AS m FROM family_profile WHERE id = 1');
+    return '${txRes.first['m']}:${txRes.first['c']}|${gRes.first['m']}:${gRes.first['c']}|${rRes.first['m']}:${rRes.first['c']}|${pRes.first['m']}';
+  }
+
   Future<void> _createSchema(Database d) async {
     await d.execute('''
       CREATE TABLE family_profile (
