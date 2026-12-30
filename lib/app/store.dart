@@ -312,6 +312,49 @@ class GoRichStore extends ChangeNotifier {
     ));
   }
 
+  /// Returns list of pending monthly salaries (0 = Ayah, 1 = Ibu) not yet recorded this month.
+  List<({int person, String name, int amount, int day})>
+      pendingSalariesThisMonth() {
+    final ym = todayIso().substring(0, 7);
+    final monthIncomes = rows
+        .where((r) =>
+            r.deletedAt == null && r.txType == 1 && r.txDate.startsWith(ym))
+        .toList();
+    final result = <({int person, String name, int amount, int day})>[];
+    for (final p in [0, 1]) {
+      final sal = p == 0 ? profile.salary0 : profile.salary1;
+      final day = p == 0 ? profile.payday0 : profile.payday1;
+      if (sal <= 0) continue;
+      final already = monthIncomes.any((r) =>
+          r.person == p &&
+          (r.category == 'Gaji' ||
+              r.description.toLowerCase().contains('gaji')));
+      if (!already) {
+        result.add((person: p, name: profile.nameOf(p), amount: sal, day: day));
+      }
+    }
+    return result;
+  }
+
+  Future<void> recordMonthlySalary(int person) async {
+    final sal = person == 0 ? profile.salary0 : profile.salary1;
+    if (sal <= 0) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await saveTransaction(TxItem(
+      id: _uuid.v4(),
+      deviceId: profile.deviceId,
+      person: person,
+      txType: 1,
+      amount: sal,
+      description: 'Gaji bulanan ${profile.nameOf(person)}',
+      txDate: todayIso(),
+      category: 'Gaji',
+      scope: 'bersama',
+      createdAt: now,
+      updatedAt: now,
+    ));
+  }
+
   Future<ParsedDraft?> handleChatInput(String input) async {
     final txt = input.trim();
     if (txt.isEmpty) return null;

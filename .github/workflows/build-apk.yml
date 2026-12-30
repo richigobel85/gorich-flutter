@@ -33,14 +33,19 @@ jobs:
           flutter create --org com.gorich.app --project-name gorich_app --platforms android .
           rm -f test/widget_test.dart
 
-      - name: Configure app name, permissions, and launcher icons
+      - name: Configure app name, permissions, release signing, and launcher icons
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           python3 -m pip install --quiet pillow || true
           python3 - <<'EOF'
-          import pathlib, re
+          import base64, os, pathlib, re
           from PIL import Image
 
-          # 1. Update AndroidManifest.xml (app label + local Wi-Fi/Hotspot sync permissions + cleartext HTTP for LAN)
+          # 1. Update AndroidManifest.xml
           manifest_path = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           txt = manifest_path.read_text(encoding='utf-8')
           txt = re.sub(r'android:label="[^"]+"', 'android:label="GoRich"', txt)
@@ -57,7 +62,70 @@ jobs:
               txt = txt.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
           manifest_path.write_text(txt, encoding='utf-8')
 
-          # 2. Generate mipmap launcher icons from assets/icon-512.png
+          # 2. Configure permanent release keystore signing from GitHub Secrets
+          ks_b64 = os.environ.get('KEYSTORE_B64', '').strip()
+          ks_pass = os.environ.get('KEYSTORE_PASSWORD', '').strip()
+          key_alias = os.environ.get('KEY_ALIAS', '').strip()
+          key_pass = os.environ.get('KEY_PASSWORD', '').strip()
+          if ks_b64 and ks_pass and key_alias and key_pass:
+              pathlib.Path('android/app/gorich-release.jks').write_bytes(base64.b64decode(ks_b64))
+              pathlib.Path('android/key.properties').write_text(
+                  f"storePassword={ks_pass}\nkeyPassword={key_pass}\nkeyAlias={key_alias}\nstoreFile=gorich-release.jks\n",
+                  encoding='utf-8'
+              )
+              bg_groovy = pathlib.Path('android/app/build.gradle')
+              bg_kts = pathlib.Path('android/app/build.gradle.kts')
+              if bg_groovy.exists():
+                  g = bg_groovy.read_text(encoding='utf-8')
+                  props_snippet = (
+                      "def keystoreProperties = new Properties()\n"
+                      "def keystorePropertiesFile = rootProject.file('key.properties')\n"
+                      "if (keystorePropertiesFile.exists()) {\n"
+                      "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
+                      "}\n\n"
+                  )
+                  g = props_snippet + g
+                  sign_block = (
+                      "    signingConfigs {\n"
+                      "        release {\n"
+                      "            keyAlias keystoreProperties['keyAlias']\n"
+                      "            keyPassword keystoreProperties['keyPassword']\n"
+                      "            storeFile file(keystoreProperties['storeFile'])\n"
+                      "            storePassword keystoreProperties['storePassword']\n"
+                      "        }\n"
+                      "    }\n\n    buildTypes {"
+                  )
+                  g = g.replace('    buildTypes {', sign_block, 1)
+                  g = g.replace('signingConfig = signingConfigs.debug', 'signingConfig = signingConfigs.release')
+                  g = g.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.release')
+                  bg_groovy.write_text(g, encoding='utf-8')
+                  print('Configured permanent release signing in build.gradle (Groovy)')
+              elif bg_kts.exists():
+                  k = bg_kts.read_text(encoding='utf-8')
+                  props_snippet = (
+                      "import java.util.Properties\nimport java.io.FileInputStream\n"
+                      "val keystoreProperties = Properties().apply {\n"
+                      "    val f = rootProject.file(\"key.properties\")\n"
+                      "    if (f.exists()) load(FileInputStream(f))\n"
+                      "}\n\n"
+                  )
+                  k = props_snippet + k
+                  sign_block = (
+                      "    signingConfigs {\n"
+                      "        create(\"release\") {\n"
+                      "            keyAlias = keystoreProperties.getProperty(\"keyAlias\")\n"
+                      "            keyPassword = keystoreProperties.getProperty(\"keyPassword\")\n"
+                      "            storeFile = file(keystoreProperties.getProperty(\"storeFile\"))\n"
+                      "            storePassword = keystoreProperties.getProperty(\"storePassword\")\n"
+                      "        }\n"
+                      "    }\n\n    buildTypes {"
+                  )
+                  k = k.replace('    buildTypes {', sign_block, 1)
+                  k = k.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+                  bg_kts.write_text(k, encoding='utf-8')
+                  print('Configured permanent release signing in build.gradle.kts')
+
+          # 3. Generate mipmap launcher icons from assets/icon-512.png
           icon_src = pathlib.Path('assets/icon-512.png')
           if icon_src.exists():
               im = Image.open(icon_src).convert('RGBA')
@@ -72,7 +140,7 @@ jobs:
                   out_dir = pathlib.Path('android/app/src/main/res') / folder
                   out_dir.mkdir(parents=True, exist_ok=True)
                   im.resize((sz, sz), Image.LANCZOS).save(out_dir / 'ic_launcher.png', 'PNG')
-          print('Android branding configured OK')
+          print('Android branding & signing configured OK')
           EOF
 
       - name: Install dependencies
@@ -84,11 +152,12 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
-      - name: Build Release APK
+      - name: Build Signed Release APK
         run: |
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk GoRich.apk
           ls -lh GoRich.apk
+          keytool -printcert -jarfile GoRich.apk | grep -E "Owner:|SHA256:" | head -n 4
 
       - name: Upload GoRich.apk Artifact
         uses: actions/upload-artifact@v4
@@ -96,14 +165,15 @@ jobs:
           name: GoRich-APK
           path: GoRich.apk
 
-      - name: Publish Release v1.3.0 with GoRich.apk
+      - name: Publish Release v1.4.0 with GoRich.apk
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: GoRich v1.3.0 (Pairing 1-Klik & Auto-Sync Wi-Fi Selalu Update)
+          tag_name: v1.4.0
+          name: GoRich v1.4.0 (Release Keystore Permanen, Pengingat Gaji & Sync Lintas OS)
           body: |
-            Update **GoRich · Catat bersama v1.3.0** (Flutter + SQLite):
-            - **Hubungkan 2 HP 1 Klik (Tanpa Ketik Kode/IP):** HP 1 cukup klik **Undang (HP 1)**, HP 2 klik **Cari (HP 2)** → langsung ditemukan dan terhubung di Wi-Fi/Hotspot yang sama.
-            - **Auto-Sync Selalu Update di Wi-Fi yang Sama:** selama kedua HP berada di Wi-Fi/Hotspot yang sama dan GoRich terbuka, catatan baru/edit/hapus otomatis tersinkron dua arah dalam hitungan detik tanpa klik tombol lagi.
-            - Tetap hemat baterai (otomatis jeda saat aplikasi ditutup ke background) dan tetap punya cadangan kirim/gabung via WhatsApp saat beda jaringan.
+            Update **GoRich · Catat bersama v1.4.0** (Flutter + SQLite):
+            - **Release Keystore Permanen (`CN=GoRich`):** mulai versi ini ke depan, setiap update APK bisa langsung dipasang menimpa versi sebelumnya tanpa uninstall & tanpa kehilangan data lokal (catatan: karena v1.3.0 masih debug key, khusus transisi ke v1.4.0 cukup backup dulu → install v1.4.0 → setelah itu selamanya bisa update langsung!).
+            - **Pengingat 1-klik Catat Gaji Ayah / Ibu** di Beranda saat gaji bulan berjalan belum dicatat.
+            - **Info Rumus Total Aset (`ⓘ`)** langsung di kartu Beranda.
+            - **Kompatibel `.gorichsync` lintas Android (APK) ↔ iPhone (PWA)** via WhatsApp dengan enkripsi AES-256-GCM.
           files: GoRich.apk

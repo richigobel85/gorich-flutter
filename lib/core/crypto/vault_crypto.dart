@@ -4,11 +4,13 @@ import 'package:cryptography/cryptography.dart';
 
 class VaultCrypto {
   static final _cipher = AesGcm.with256bits();
-  static final _pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: 60000,
-    bits: 256,
-  );
+  static const int defaultIterations = 60000;
+
+  static Pbkdf2 _pbkdf2(int iterations) => Pbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: iterations,
+        bits: 256,
+      );
 
   static List<int> _randomBytes(int length) {
     final rng = Random.secure();
@@ -21,7 +23,7 @@ class VaultCrypto {
       String plainJson, String password) async {
     final salt = _randomBytes(16);
     final nonce = _randomBytes(12);
-    final secretKey = await _pbkdf2.deriveKeyFromPassword(
+    final secretKey = await _pbkdf2(defaultIterations).deriveKeyFromPassword(
       password: password,
       nonce: salt,
     );
@@ -33,6 +35,7 @@ class VaultCrypto {
     return jsonEncode({
       'app': 'GoRich',
       'alg': 'AES-GCM-256',
+      'iter': defaultIterations,
       'salt': base64Encode(salt),
       'iv': base64Encode(nonce),
       'data': base64Encode(box.cipherText),
@@ -43,6 +46,7 @@ class VaultCrypto {
   static Future<String> decryptWithPassword(
       String encryptedJson, String password) async {
     final pkg = jsonDecode(encryptedJson) as Map<String, dynamic>;
+    final iter = (pkg['iter'] as int?) ?? defaultIterations;
     final salt = base64Decode(pkg['salt'] as String);
     final nonce = base64Decode(pkg['iv'] as String);
     final rawData = base64Decode(pkg['data'] as String);
@@ -53,12 +57,12 @@ class VaultCrypto {
       cipherText = rawData;
       macBytes = base64Decode(pkg['mac'] as String);
     } else {
-      // Compatibility with Web Crypto (appends 16-byte GCM tag to cipherText)
+      // Web Crypto (PWA iPhone/Android) appends 16-byte GCM tag to cipherText
       cipherText = rawData.sublist(0, rawData.length - 16);
       macBytes = rawData.sublist(rawData.length - 16);
     }
 
-    final secretKey = await _pbkdf2.deriveKeyFromPassword(
+    final secretKey = await _pbkdf2(iter).deriveKeyFromPassword(
       password: password,
       nonce: salt,
     );

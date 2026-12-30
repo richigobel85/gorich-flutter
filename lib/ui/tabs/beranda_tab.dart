@@ -31,6 +31,7 @@ class BerandaTab extends StatelessWidget {
         autoBudget > 0 ? ((budgetUsed / autoBudget) * 100).round() : 0;
     final pendingFixed =
         FinanceEngine.pendingFixedThisMonth(store.fixedExpenses, store.rows);
+    final pendingSalaries = store.pendingSalariesThisMonth();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
@@ -165,7 +166,40 @@ class BerandaTab extends StatelessWidget {
                 children: [
                   _HeroMetric('Saldo Keluarga', rp(all.sum), Colors.white),
                   _HeroMetric('Tabungan Goals', rp(all.saved), GoRichColors.gold),
-                  _HeroMetric('Total Aset', rp(all.totalAsset), Colors.white),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _showAssetInfo(context, all),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Total Aset',
+                                  style: TextStyle(
+                                      color: Color(0xFFCBEDE2),
+                                      fontSize: 11.5)),
+                              SizedBox(width: 3),
+                              Icon(Icons.info_outline,
+                                  size: 13, color: GoRichColors.gold),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            rp(all.totalAsset),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -271,7 +305,41 @@ class BerandaTab extends StatelessWidget {
             ),
           ),
 
-        // 5. Pengeluaran Tetap Bulan Ini
+        // 5. Pengingat Catat Gaji Bulan Ini (Ayah / Ibu)
+        if (pendingSalaries.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text('Catat gaji bulan ini',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          const SizedBox(height: 4),
+          ...pendingSalaries.map(
+            (s) => Card(
+              child: ListTile(
+                title: Text('Gaji bulanan ${s.name}',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('Jadwal tgl ${s.day} · ${rp(s.amount)}'),
+                trailing: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: GoRichColors.goldBtn,
+                    foregroundColor: const Color(0xFF2B1D00),
+                  ),
+                  onPressed: () async {
+                    await store.recordMonthlySalary(s.person);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content:
+                                Text('Gaji bulanan ${s.name} dicatat!')),
+                      );
+                    }
+                  },
+                  child: const Text('Catat'),
+                ),
+              ),
+            ),
+          ),
+        ],
+
+        // 6. Pengeluaran Tetap Bulan Ini
         if (pendingFixed.isNotEmpty) ...[
           const SizedBox(height: 12),
           const Text('Pengeluaran tetap bulan ini',
@@ -301,7 +369,7 @@ class BerandaTab extends StatelessWidget {
           ),
         ],
 
-        // 6. Shortcut ringkas ke Chat (tempat semua riwayat berada)
+        // 7. Shortcut ringkas ke Chat (tempat semua riwayat berada)
         const SizedBox(height: 10),
         Card(
           child: ListTile(
@@ -318,6 +386,41 @@ class BerandaTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  void _showAssetInfo(BuildContext context, FinanceTotals all) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cara Hitung Total Aset'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Total Aset = Saldo Keluarga + Tabungan Goals',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text('• Saldo Keluarga: ${rp(all.sum)}'),
+            Text('• Tabungan Goals: ${rp(all.saved)}'),
+            Text('• Total Aset: ${rp(all.totalAsset)}'),
+            const SizedBox(height: 10),
+            const Text(
+              'Setara dengan total seluruh Pemasukan dikurangi Pengeluaran sejak awal pencatatan.\n\n'
+              'Nabung ke Goals, tarik tabungan, atau transfer antar pasangan hanya memindahkan pos uang (Total Aset tetap). Nominal gaji di Pengaturan akan menambah Total Aset setelah dicatat sebagai Pemasukan.',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
     );
   }
 }
