@@ -1,0 +1,98 @@
+name: Build GoRich APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter 3.27.4
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate clean Android scaffolding
+        run: |
+          flutter create --org com.gorich.app --project-name gorich_app --platforms android .
+          rm -f test/widget_test.dart
+
+      - name: Configure app name, permissions, and launcher icons
+        run: |
+          python3 -m pip install --quiet pillow || true
+          python3 - <<'EOF'
+          import pathlib, re
+          from PIL import Image
+
+          # 1. Update AndroidManifest.xml (app label + INTERNET permission for local Wi-Fi sync)
+          manifest_path = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          txt = manifest_path.read_text(encoding='utf-8')
+          txt = re.sub(r'android:label="[^"]+"', 'android:label="GoRich"', txt)
+          if 'android.permission.INTERNET' not in txt:
+              txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          manifest_path.write_text(txt, encoding='utf-8')
+
+          # 2. Generate mipmap launcher icons from assets/icon-512.png
+          icon_src = pathlib.Path('assets/icon-512.png')
+          if icon_src.exists():
+              im = Image.open(icon_src).convert('RGBA')
+              sizes = {
+                  'mipmap-mdpi': 48,
+                  'mipmap-hdpi': 72,
+                  'mipmap-xhdpi': 96,
+                  'mipmap-xxhdpi': 144,
+                  'mipmap-xxxhdpi': 192,
+              }
+              for folder, sz in sizes.items():
+                  out_dir = pathlib.Path('android/app/src/main/res') / folder
+                  out_dir.mkdir(parents=True, exist_ok=True)
+                  im.resize((sz, sz), Image.LANCZOS).save(out_dir / 'ic_launcher.png', 'PNG')
+          print('Android branding configured OK')
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Run unit tests
+        run: flutter test
+
+      - name: Build Release APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk GoRich.apk
+          ls -lh GoRich.apk
+
+      - name: Upload GoRich.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoRich-APK
+          path: GoRich.apk
+
+      - name: Publish Release v1.0.0 with GoRich.apk
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: GoRich v1.0.0 (Flutter + SQLite)
+          body: |
+            Build otomatis **GoRich · Catat bersama** (Flutter + SQLite lokal tanpa server).
+            Download **GoRich.apk** di bawah lalu pasang langsung di HP Android.
+          files: GoRich.apk
