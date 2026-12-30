@@ -17,7 +17,6 @@ class FinanceTotals {
   final Map<String, int> byCatCount;
   final int bersamaSpent;
   final int pribadiSpent;
-  final Map<String, int> walletBal;
   final Map<String, int> goalSaved;
 
   const FinanceTotals({
@@ -35,7 +34,6 @@ class FinanceTotals {
     required this.byCatCount,
     required this.bersamaSpent,
     required this.pribadiSpent,
-    required this.walletBal,
     required this.goalSaved,
   });
 }
@@ -45,7 +43,10 @@ class PaydayRunway {
   final int reservedBills;
   final int pendingBillsCount;
   final int days;
+  final int nextPaydayDate;
+  final String nextPaydayOwner;
   final int perDay;
+  final int autoMonthlyBudget; // Otomatis dari total pemasukan
   final FinanceTotals all;
 
   const PaydayRunway({
@@ -53,7 +54,10 @@ class PaydayRunway {
     required this.reservedBills,
     required this.pendingBillsCount,
     required this.days,
+    required this.nextPaydayDate,
+    required this.nextPaydayOwner,
     required this.perDay,
+    required this.autoMonthlyBudget,
     required this.all,
   });
 }
@@ -67,8 +71,6 @@ class FamilyMeetingReport {
   final String billText;
   final String savePotText;
   final String budgetText;
-  final String? suggestedAgreement;
-  final int suggestedBudget;
 
   const FamilyMeetingReport({
     required this.label,
@@ -79,15 +81,12 @@ class FamilyMeetingReport {
     required this.billText,
     required this.savePotText,
     required this.budgetText,
-    required this.suggestedAgreement,
-    required this.suggestedBudget,
   });
 }
 
 class FinanceEngine {
   static FinanceTotals computeTotals(
     List<TxItem> rows, {
-    required List<String> wallets,
     required List<GoalItem> goals,
   }) {
     final bal = [0, 0];
@@ -96,22 +95,17 @@ class FinanceEngine {
     var bersama = 0, pribadi = 0;
     final byCat = <String, int>{};
     final byCatCount = <String, int>{};
-    final walletBal = {for (final w in wallets) w: 0};
     final goalSaved = {for (final g in goals) g.id: 0};
-    final fallbackW = wallets.isNotEmpty ? wallets.first : 'Bank';
     final fallbackG = goals.isNotEmpty ? goals.first.id : null;
 
     for (final r in rows) {
       if (r.deletedAt != null) continue;
-      final w = walletBal.containsKey(r.walletName) ? r.walletName : fallbackW;
       switch (r.txType) {
         case 1:
           bal[r.person] += r.amount;
-          walletBal[w] = (walletBal[w] ?? 0) + r.amount;
           inc += r.amount;
         case -1:
           bal[r.person] -= r.amount;
-          walletBal[w] = (walletBal[w] ?? 0) - r.amount;
           out[r.person] += r.amount;
           byCat[r.category] = (byCat[r.category] ?? 0) + r.amount;
           byCatCount[r.category] = (byCatCount[r.category] ?? 0) + 1;
@@ -125,14 +119,12 @@ class FinanceEngine {
           bal[1 - r.person] += r.amount;
         case 2:
           bal[r.person] -= r.amount;
-          walletBal[w] = (walletBal[w] ?? 0) - r.amount;
           saved += r.amount;
           deposited += r.amount;
           final gid = goalSaved.containsKey(r.goalId) ? r.goalId : fallbackG;
           if (gid != null) goalSaved[gid] = (goalSaved[gid] ?? 0) + r.amount;
         case 3:
           bal[r.person] += r.amount;
-          walletBal[w] = (walletBal[w] ?? 0) + r.amount;
           saved -= r.amount;
           withdrawn += r.amount;
           final gid = goalSaved.containsKey(r.goalId) ? r.goalId : fallbackG;
@@ -158,18 +150,18 @@ class FinanceEngine {
       byCatCount: byCatCount,
       bersamaSpent: bersama,
       pribadiSpent: pribadi,
-      walletBal: walletBal,
       goalSaved: goalSaved,
     );
   }
 
-  static List<RecurringRule> pendingRecurringThisMonth(
-    List<RecurringRule> recurring,
+  static List<FixedExpenseRule> pendingFixedThisMonth(
+    List<FixedExpenseRule> fixed,
     List<TxItem> rows,
   ) {
     final ym = todayIso().substring(0, 7);
-    final activeRows = rows.where((r) => r.deletedAt == null && r.txDate.startsWith(ym)).toList();
-    return recurring.where((rec) {
+    final activeRows =
+        rows.where((r) => r.deletedAt == null && r.txDate.startsWith(ym)).toList();
+    return fixed.where((rec) {
       if (rec.deletedAt != null) return false;
       return !activeRows.any((r) =>
           r.recId == rec.id ||
@@ -178,27 +170,49 @@ class FinanceEngine {
     }).toList();
   }
 
+  static int autoMonthlyBudget({
+    required FamilyProfile profile,
+    required List<TxItem> rows,
+    required List<GoalItem> goals,
+  }) {
+    final ym = todayIso().substring(0, 7);
+    final mNow = computeTotals(
+      rows.where((r) => r.txDate.startsWith(ym)).toList(),
+      goals: goals,
+    );
+    return mNow.inc > 0 ? mNow.inc : profile.totalSalary;
+  }
+
   static PaydayRunway computePaydayRunway({
     required FamilyProfile profile,
     required List<TxItem> rows,
-    required List<RecurringRule> recurring,
-    required List<String> wallets,
+    required List<FixedExpenseRule> fixedExpenses,
     required List<GoalItem> goals,
   }) {
-    final all = computeTotals(rows, wallets: wallets, goals: goals);
-    final pendingBills = pendingRecurringThisMonth(recurring, rows)
-        .where((r) => r.txType == -1)
-        .toList();
+    final all = computeTotals(rows, goals: goals);
+    final pendingBills = pendingFixedThisMonth(fixedExpenses, rows);
     final reserved = pendingBills.fold<int>(0, (s, r) => s + r.amount);
     final free = all.sum - reserved;
-    final days = daysUntilPayday(profile.payday);
+
+    final d0 = daysUntilPayday(profile.payday0);
+    final d1 = daysUntilPayday(profile.payday1);
+    final days = d0 <= d1 ? d0 : d1;
+    final nextDate = d0 <= d1 ? profile.payday0 : profile.payday1;
+    final owner = d0 == d1
+        ? '${profile.name0} & ${profile.name1}'
+        : (d0 < d1 ? profile.name0 : profile.name1);
     final perDay = free <= 0 ? 0 : free ~/ days;
+    final budget = autoMonthlyBudget(profile: profile, rows: rows, goals: goals);
+
     return PaydayRunway(
       freeFunds: free,
       reservedBills: reserved,
       pendingBillsCount: pendingBills.length,
       days: days,
+      nextPaydayDate: nextDate,
+      nextPaydayOwner: owner,
       perDay: perDay,
+      autoMonthlyBudget: budget,
       all: all,
     );
   }
@@ -207,8 +221,7 @@ class FinanceEngine {
     required String input,
     required FamilyProfile profile,
     required List<TxItem> rows,
-    required List<RecurringRule> recurring,
-    required List<String> wallets,
+    required List<FixedExpenseRule> fixedExpenses,
     required List<GoalItem> goals,
   }) {
     final best = ChatParser.extractAmount(input);
@@ -222,22 +235,21 @@ class FinanceEngine {
     final runway = computePaydayRunway(
       profile: profile,
       rows: rows,
-      recurring: recurring,
-      wallets: wallets,
+      fixedExpenses: fixedExpenses,
       goals: goals,
     );
     final ym = todayIso().substring(0, 7);
     final mt = computeTotals(
       rows.where((r) => r.txDate.startsWith(ym)).toList(),
-      wallets: wallets,
       goals: goals,
     );
+    final baseInc = mt.inc > 0 ? mt.inc : profile.totalSalary;
 
     if (isMonthly) {
-      final monthlySurplus = mt.inc - mt.spent;
+      final monthlySurplus = baseInc - mt.spent;
       final afterSurplus = monthlySurplus - amt;
-      final headroom = mt.inc > 0
-          ? (afterSurplus <= 0 ? 0.0 : (afterSurplus / mt.inc) * 100.0)
+      final headroom = baseInc > 0
+          ? (afterSurplus <= 0 ? 0.0 : (afterSurplus / baseInc) * 100.0)
           : 0.0;
       final status = headroom >= 20
           ? '✅ Relatif aman'
@@ -245,19 +257,20 @@ class FinanceEngine {
               ? '⚠️ Ketat, perlu atur ulang anggaran'
               : '🛑 Berisiko defisit bulanan');
       final saran = headroom >= 20
-          ? 'Masih menjaga ruang tabungan ≥20% untuk impian bersama.'
+          ? 'Masih menjaga ruang tabungan ≥20% untuk Goals bersama.'
           : 'Pertimbangkan memangkas pos non-esensial atau menunda hingga target darurat aman.';
       return 'Simulasi komitmen ${rp(amt)}/bulan:\n'
           '• Status: $status\n'
           '• Sisa arus kas bulan ini (sebelum tabungan): ${rp(monthlySurplus)} → menjadi ${rp(afterSurplus)}/bulan.\n'
-          '• Ruang tabungan tersisa sekitar ${headroom.toStringAsFixed(1).replaceAll('.', ',')}% dari pendapatan.\n'
+          '• Ruang tabungan tersisa sekitar ${headroom.toStringAsFixed(1).replaceAll('.', ',')}% dari pemasukan.\n'
           '• Saran: $saran';
     }
 
     final afterFree = runway.freeFunds - amt;
     final afterPerDay = afterFree <= 0 ? 0 : afterFree ~/ runway.days;
+    final budget = runway.autoMonthlyBudget;
     final budgetAfter = mt.spent + amt;
-    final overBudget = profile.budget > 0 && budgetAfter > profile.budget;
+    final overBudget = budget > 0 && budgetAfter > budget;
     final status = afterFree < 0
         ? '🛑 Tidak disarankan saat ini (dana sampai gajian jadi minus)'
         : (overBudget || afterPerDay < 75000)
@@ -270,16 +283,16 @@ class FinanceEngine {
       '• Dana bebas sampai gajian (${runway.days} hari): ${rp(runway.freeFunds)} → ${rp(afterFree)}',
       '• Aman belanja/hari: ${rp(runway.perDay)} → ${rp(afterPerDay)}/hari',
     ];
-    if (profile.budget > 0) {
-      final pct = ((budgetAfter / profile.budget) * 100).round();
+    if (budget > 0) {
+      final pct = ((budgetAfter / budget) * 100).round();
       lines.add(
-          '• Dampak anggaran bulan ini: ${rp(budgetAfter)} / ${rp(profile.budget)} ($pct%)');
+          '• Dampak terhadap pemasukan bulan ini: ${rp(budgetAfter)} / ${rp(budget)} ($pct%)');
     }
     if (afterFree < 0) {
       final monthlyCap = mt.netCash > 250000 ? mt.netCash : 500000;
       final monthsWait = (amt / monthlyCap).ceil().clamp(1, 120);
       lines.add(
-          '• Saran: Sisihkan bertahap ±$monthsWait bulan ke tab Impian agar kas harian tetap tenang.');
+          '• Saran: Sisihkan bertahap ±$monthsWait bulan ke tab Goals agar kas harian tetap tenang.');
     }
     return lines.join('\n');
   }
@@ -288,8 +301,7 @@ class FinanceEngine {
     required String input,
     required FamilyProfile profile,
     required List<TxItem> rows,
-    required List<RecurringRule> recurring,
-    required List<String> wallets,
+    required List<FixedExpenseRule> fixedExpenses,
     required List<GoalItem> goals,
     required int pendingSyncCount,
   }) {
@@ -297,8 +309,7 @@ class FinanceEngine {
     final runway = computePaydayRunway(
       profile: profile,
       rows: rows,
-      recurring: recurring,
-      wallets: wallets,
+      fixedExpenses: fixedExpenses,
       goals: goals,
     );
     final all = runway.all;
@@ -321,46 +332,37 @@ class FinanceEngine {
             : isMonth
                 ? 'bulan ini'
                 : 'sejak awal';
-    final pt = computeTotals(periodRows, wallets: wallets, goals: goals);
+    final pt = computeTotals(periodRows, goals: goals);
 
     if (RegExp(r'gajian|aman\s+belanja|harian').hasMatch(lower)) {
-      return 'Menuju gajian (${runway.days} hari lagi, tgl ${profile.payday}): dana bebas ${rp(runway.freeFunds)} (cadangan tagihan rutin ${rp(runway.reservedBills)}). Aman belanja sekitar ${rp(runway.perDay)}/hari.';
+      return 'Menuju gajian terdekat ${runway.nextPaydayOwner} (${runway.days} hari lagi, tgl ${runway.nextPaydayDate}): dana bebas ${rp(runway.freeFunds)} (cadangan pengeluaran tetap ${rp(runway.reservedBills)}). Aman belanja sekitar ${rp(runway.perDay)}/hari.';
     }
     if (RegExp(r'budget|anggaran').hasMatch(lower)) {
-      if (profile.budget <= 0) {
-        return 'Anggaran bulanan belum diaktifkan. Atur di menu Pengaturan.';
-      }
+      final budget = runway.autoMonthlyBudget;
       final mt = computeTotals(
         rows.where((r) => r.txDate.startsWith(ym)).toList(),
-        wallets: wallets,
         goals: goals,
       );
-      final used =
-          profile.budgetScope == 'bersama' ? mt.bersamaSpent : mt.spent;
-      final sisa = profile.budget - used;
-      return 'Anggaran bulan ini: terpakai ${rp(used)} dari ${rp(profile.budget)}. ${sisa >= 0 ? 'Sisa ${rp(sisa)}' : 'Melebihi ${rp(-sisa)}'}.';
-    }
-    if (RegExp(r'dompet|tunai|bank|e-wallet|ewallet').hasMatch(lower) &&
-        RegExp(r'saldo|isi|cek|berapa').hasMatch(lower)) {
-      return 'Saldo per dompet: ${wallets.map((w) => '$w ${rp(all.walletBal[w] ?? 0)}').join(' · ')}';
+      final sisa = budget - mt.spent;
+      return 'Anggaran bulanan otomatis (total pemasukan): terpakai ${rp(mt.spent)} dari ${rp(budget)}. ${sisa >= 0 ? 'Sisa ${rp(sisa)}' : 'Melebihi ${rp(-sisa)}'}.';
     }
     if (lower.contains('saldo')) {
       final temp = pendingSyncCount > 0
           ? ' (sementara, $pendingSyncCount belum sinkron)'
           : '';
-      return 'Saldo tersedia keluarga ${rp(all.sum)}$temp. Total tabungan ${rp(all.saved)} · Total aset ${rp(all.totalAsset)}.';
+      return 'Saldo tersedia keluarga ${rp(all.sum)}$temp. Total tabungan Goals ${rp(all.saved)} · Total aset ${rp(all.totalAsset)}.';
     }
     if (RegExp(r'pemasukan|gaji|masuk|pendapatan').hasMatch(lower) &&
         RegExp(r'total|berapa|cek|lihat').hasMatch(lower)) {
       return 'Total pemasukan $periodLabel: ${rp(pt.inc)}.';
     }
-    if (RegExp(r'tabung|target|impian|nabung').hasMatch(lower) &&
+    if (RegExp(r'tabung|target|goal|goals|nabung').hasMatch(lower) &&
         RegExp(r'total|berapa|cek|lihat|progres|sisa').hasMatch(lower)) {
       final detail = goals
           .map((g) =>
               '${g.title}: ${rp(all.goalSaved[g.id] ?? 0)}/${rp(g.targetAmount)}')
           .join(' · ');
-      return 'Total tabungan Impian ${rp(all.saved)} ($detail).';
+      return 'Total tabungan Goals ${rp(all.saved)} ($detail).';
     }
     if (RegExp(r'berapa|total|habis|pengeluaran|belanja').hasMatch(lower)) {
       final sortedCats = pt.byCat.entries.toList()
@@ -375,9 +377,9 @@ class FinanceEngine {
 
   static FamilyMeetingReport buildFamilyMeeting({
     required bool weekly,
+    required FamilyProfile profile,
     required List<TxItem> rows,
-    required List<RecurringRule> recurring,
-    required List<String> wallets,
+    required List<FixedExpenseRule> fixedExpenses,
     required List<GoalItem> goals,
   }) {
     final ymNow = todayIso().substring(0, 7);
@@ -407,9 +409,9 @@ class FinanceEngine {
       label = 'Bulanan · ${fmtMonthFull(ymNow)}';
     }
 
-    final cur = computeTotals(curRows, wallets: wallets, goals: goals);
-    final prev = computeTotals(prevRows, wallets: wallets, goals: goals);
-    final all = computeTotals(rows, wallets: wallets, goals: goals);
+    final cur = computeTotals(curRows, goals: goals);
+    final prev = computeTotals(prevRows, goals: goals);
+    final all = computeTotals(rows, goals: goals);
     final savePct = cur.inc > 0 ? (cur.saved / cur.inc) * 100.0 : 0.0;
 
     final goalSummaries = goals.map((g) {
@@ -437,12 +439,12 @@ class FinanceEngine {
             .join('; ')
         : 'Belum ada lonjakan kategori dibanding periode sebelumnya.';
 
-    final nextBills =
-        recurring.where((r) => r.deletedAt == null && r.txType == -1).toList();
-    final nextBillsSum = nextBills.fold<int>(0, (s, r) => s + r.amount);
-    final billText = nextBills.isNotEmpty
-        ? '${nextBills.length} tagihan rutin sebesar ${rp(nextBillsSum)} (${nextBills.map((r) => '${r.description} tgl ${r.dayOfMonth}').join(', ')})'
-        : 'Belum ada jadwal tagihan rutin yang tercatat.';
+    final activeFixed =
+        fixedExpenses.where((r) => r.deletedAt == null).toList();
+    final fixedSum = activeFixed.fold<int>(0, (s, r) => s + r.amount);
+    final billText = activeFixed.isNotEmpty
+        ? '${activeFixed.length} pengeluaran tetap sebesar ${rp(fixedSum)} (${activeFixed.map((r) => '${r.description} tgl ${r.dayOfMonth}').join(', ')})'
+        : 'Belum ada jadwal pengeluaran tetap yang tercatat.';
 
     final leaks = cur.byCatCount.entries
         .where((e) => e.value >= 3 && e.key != 'Tagihan')
@@ -457,35 +459,27 @@ class FinanceEngine {
 
     var savePotText =
         'Catat beberapa transaksi dulu agar GoRich bisa mendeteksi potensi penghematan.';
-    String? suggestedAgreement;
     if (leaks.isNotEmpty) {
       final l = leaks.first;
       final est = ((l.total * 0.2) / 5000).round() * 5000;
       savePotText =
-          'Terdeteksi transaksi berulang di kategori ${l.cat} (${l.cnt}× senilai ${rp(l.total)}). Menurunkan 20% dapat menghemat sekitar ${rp(est)} untuk Impian bersama.';
-      suggestedAgreement =
-          'Kurangi pos ${l.cat} sekitar ${rp(est)} periode depan dan alihkan ke Impian bersama';
+          'Terdeteksi transaksi berulang di kategori ${l.cat} (${l.cnt}× senilai ${rp(l.total)}). Menurunkan 20% dapat menghemat sekitar ${rp(est)} untuk Goals bersama.';
     } else if (nonBillCats.isNotEmpty) {
       final top = nonBillCats.first;
       final est = ((top.value * 0.15) / 5000).round() * 5000;
       savePotText =
           'Pos non-tagihan terbesar adalah ${top.key} (${rp(top.value)}). Efisiensi 15% berpotensi menambah tabungan ${rp(est)}.';
-      suggestedAgreement =
-          'Jaga batas ${top.key} lebih hemat ${rp(est)} pada periode berikutnya';
     }
 
-    final recInc = recurring
-        .where((r) => r.deletedAt == null && r.txType == 1)
-        .fold<int>(0, (s, r) => s + r.amount);
-    final baseInc = cur.inc > 0 ? cur.inc : recInc;
+    final baseInc = cur.inc > 0 ? cur.inc : profile.totalSalary;
     final targetBudget = baseInc > 0
         ? ((baseInc * 0.7) / 50000).round() * 50000
-        : (nextBillsSum > ((cur.spent * 0.9) / 50000).round() * 50000
-            ? nextBillsSum
+        : (fixedSum > ((cur.spent * 0.9) / 50000).round() * 50000
+            ? fixedSum
             : ((cur.spent * 0.9) / 50000).round() * 50000);
     final budgetText = baseInc > 0
-        ? 'Dengan pendapatan ${rp(baseInc)}, usulan batas pengeluaran ${rp(targetBudget)} (70%) agar tabungan konsisten ≥20% (${rp((baseInc * 0.2).round())}) dan ada cadangan 10%.'
-        : 'Usulan anggaran periode berikut sekitar ${rp(targetBudget)} berdasarkan pola pengeluaran & tagihan rutin.';
+        ? 'Dari total pemasukan ${rp(baseInc)}, usulan batas pengeluaran ${rp(targetBudget)} (70%) agar tabungan konsisten ≥20% (${rp((baseInc * 0.2).round())}) dan ada cadangan 10%.'
+        : 'Usulan batas pengeluaran periode berikut sekitar ${rp(targetBudget)}.';
 
     return FamilyMeetingReport(
       label: label,
@@ -496,8 +490,6 @@ class FinanceEngine {
       billText: billText,
       savePotText: savePotText,
       budgetText: budgetText,
-      suggestedAgreement: suggestedAgreement,
-      suggestedBudget: targetBudget,
     );
   }
 }

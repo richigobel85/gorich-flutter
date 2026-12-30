@@ -87,12 +87,18 @@ jobs:
           name: GoRich-APK
           path: GoRich.apk
 
-      - name: Publish Release v1.0.0 with GoRich.apk
+      - name: Publish Release v1.1.0 with GoRich.apk
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: GoRich v1.0.0 (Flutter + SQLite)
+          tag_name: v1.1.0
+          name: GoRich v1.1.0 (Optimalisasi UX & Gaji Ayah/Ibu)
           body: |
-            Build otomatis **GoRich · Catat bersama** (Flutter + SQLite lokal tanpa server).
-            Download **GoRich.apk** di bawah lalu pasang langsung di HP Android.
+            Update **GoRich · Catat bersama v1.1.0** (Flutter + SQLite):
+            - Mode gelap/terang tunggal di bar atas
+            - Tanggal & nominal gajian terpisah untuk Ayah dan Ibu
+            - Anggaran bulanan otomatis dari total pemasukan
+            - Pemasukan bisa langsung ditambah oleh Ayah & Ibu
+            - Pengeluaran Tetap (menggantikan Transaksi Rutin), tanpa Dompet/Tunai/Bank/E-Wallet
+            - Tab **Goals** lebih fokus (tanpa Kesepakatan & Riwayat Mutasi Tabungan)
+            - Pengaturan 1 tombol Simpan & kartu Keamanan/Backup lebih ringkas
           files: GoRich.apk

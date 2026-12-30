@@ -24,17 +24,13 @@ class GoRichStore extends ChangeNotifier {
   bool weeklyMeeting = false;
   String reportMonth = todayIso().substring(0, 7);
 
-  // Filter Beranda
   String searchQuery = '';
   String filterType = 'all';
   String filterScope = 'all';
-  String filterCat = 'all';
 
   late FamilyProfile profile;
-  List<WalletItem> wallets = [];
   List<GoalItem> goals = [];
-  List<AgreementItem> agreements = [];
-  List<RecurringRule> recurring = [];
+  List<FixedExpenseRule> fixedExpenses = [];
   List<TxItem> rows = [];
   List<ChatNote> chatNotes = [];
 
@@ -42,7 +38,6 @@ class GoRichStore extends ChangeNotifier {
 
   GoRichStore(this.db);
 
-  List<String> get walletNames => wallets.map((e) => e.name).toList();
   List<TxItem> get unsyncedRows => rows.where((r) => r.isUnsynced).toList();
   int get pendingCount => unsyncedRows.length;
   int get pendingExpenseTotal => unsyncedRows
@@ -52,8 +47,7 @@ class GoRichStore extends ChangeNotifier {
   PaydayRunway get runway => FinanceEngine.computePaydayRunway(
         profile: profile,
         rows: rows,
-        recurring: recurring,
-        wallets: walletNames,
+        fixedExpenses: fixedExpenses,
         goals: goals,
       );
 
@@ -61,9 +55,9 @@ class GoRichStore extends ChangeNotifier {
 
   FamilyMeetingReport get meetingReport => FinanceEngine.buildFamilyMeeting(
         weekly: weeklyMeeting,
+        profile: profile,
         rows: rows,
-        recurring: recurring,
-        wallets: walletNames,
+        fixedExpenses: fixedExpenses,
         goals: goals,
       );
 
@@ -76,10 +70,8 @@ class GoRichStore extends ChangeNotifier {
 
   Future<void> reload() async {
     profile = await db.getProfile();
-    wallets = await db.getWallets();
     goals = await db.getGoals();
-    agreements = await db.getAgreements();
-    recurring = await db.getRecurring();
+    fixedExpenses = await db.getFixedExpenses();
     rows = await db.getTransactions();
     chatNotes = await db.getChatNotes();
     notifyListeners();
@@ -114,11 +106,10 @@ class GoRichStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateFilter({String? q, String? t, String? scope, String? cat}) {
+  void updateFilter({String? q, String? t, String? scope}) {
     if (q != null) searchQuery = q;
     if (t != null) filterType = t;
     if (scope != null) filterScope = scope;
-    if (cat != null) filterCat = cat;
     notifyListeners();
   }
 
@@ -126,7 +117,6 @@ class GoRichStore extends ChangeNotifier {
     searchQuery = '';
     filterType = 'all';
     filterScope = 'all';
-    filterCat = 'all';
     notifyListeners();
   }
 
@@ -139,34 +129,23 @@ class GoRichStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateProfilePrefs({
+  Future<void> saveSettings({
     required String name0,
     required String name1,
-    required int payday,
+    required int payday0,
+    required int payday1,
+    required int salary0,
+    required int salary1,
+    required bool autoSync,
   }) async {
     profile = profile.copyWith(
       name0: name0,
       name1: name1,
-      payday: payday.clamp(1, 31),
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    await db.saveProfile(profile);
-    notifyListeners();
-  }
-
-  Future<void> updateBudget(int amount, String scope) async {
-    profile = profile.copyWith(
-      budget: amount < 0 ? 0 : amount,
-      budgetScope: scope,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    );
-    await db.saveProfile(profile);
-    notifyListeners();
-  }
-
-  Future<void> setAutoSync(bool v) async {
-    profile = profile.copyWith(
-      autoSync: v,
+      payday0: payday0.clamp(1, 31),
+      payday1: payday1.clamp(1, 31),
+      salary0: salary0 < 0 ? 0 : salary0,
+      salary1: salary1 < 0 ? 0 : salary1,
+      autoSync: autoSync,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
     await db.saveProfile(profile);
@@ -203,84 +182,50 @@ class GoRichStore extends ChangeNotifier {
     return count;
   }
 
-  Future<void> addWallet(String name) async {
-    if (wallets.any((w) => w.name.toLowerCase() == name.toLowerCase())) return;
-    await db.addWallet(name);
-    await reload();
-  }
-
   Future<void> saveGoal(GoalItem g) async {
     await db.upsertGoal(g);
     await reload();
   }
 
   Future<String?> deleteGoal(String id) async {
-    if (goals.length <= 1) return 'Minimal harus ada 1 impian bersama.';
+    if (goals.length <= 1) return 'Minimal harus ada 1 goal bersama.';
     final saved = allTotals.goalSaved[id] ?? 0;
     if (saved > 0) {
-      return 'Tarik dulu saldo ${rp(saved)} sebelum menghapus impian ini.';
+      return 'Tarik dulu saldo ${rp(saved)} sebelum menghapus goal ini.';
     }
     await db.softDeleteGoal(id);
     await reload();
     return null;
   }
 
-  Future<void> addAgreement(String text) async {
-    final clean = text.trim();
-    if (clean.isEmpty) return;
-    await db.upsertAgreement(AgreementItem(
-      id: _uuid.v4(),
-      text: clean,
-      isDone: false,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    ));
+  Future<void> addFixedExpense(FixedExpenseRule r) async {
+    await db.upsertFixedExpense(r);
     await reload();
   }
 
-  Future<void> toggleAgreement(AgreementItem item) async {
-    await db.upsertAgreement(item.copyWith(
-      isDone: !item.isDone,
-      updatedAt: DateTime.now().millisecondsSinceEpoch,
-    ));
+  Future<void> deleteFixedExpense(String id) async {
+    await db.softDeleteFixedExpense(id);
     await reload();
   }
 
-  Future<void> deleteAgreement(String id) async {
-    await db.softDeleteAgreement(id);
-    await reload();
-  }
-
-  Future<void> addRecurring(RecurringRule r) async {
-    await db.upsertRecurring(r);
-    await reload();
-  }
-
-  Future<void> deleteRecurring(String id) async {
-    await db.softDeleteRecurring(id);
-    await reload();
-  }
-
-  Future<void> recordRecurring(RecurringRule rec) async {
+  Future<void> recordFixedExpense(FixedExpenseRule rec) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     await saveTransaction(TxItem(
       id: _uuid.v4(),
       deviceId: profile.deviceId,
       person: rec.person,
-      txType: rec.txType,
+      txType: -1,
       amount: rec.amount,
       description: rec.description,
       txDate: todayIso(),
       category: rec.category,
       scope: rec.scope,
-      walletName: rec.walletName,
       recId: rec.id,
       createdAt: now,
       updatedAt: now,
     ));
   }
 
-  /// Returns a [ParsedDraft] if the message should open the confirm dialog,
-  /// otherwise handles simulation / Q&A and returns null.
   Future<ParsedDraft?> handleChatInput(String input) async {
     final txt = input.trim();
     if (txt.isEmpty) return null;
@@ -290,8 +235,7 @@ class GoRichStore extends ChangeNotifier {
         input: txt,
         profile: profile,
         rows: rows,
-        recurring: recurring,
-        wallets: walletNames,
+        fixedExpenses: fixedExpenses,
         goals: goals,
       );
       if (sim != null) {
@@ -313,11 +257,7 @@ class GoRichStore extends ChangeNotifier {
         RegExp(r'^(cek|lihat|berapa|saldo|sisa|aman)\b|\?$', caseSensitive: false)
             .hasMatch(txt);
     if (RegExp(r'\d').hasMatch(txt) && !startsQuery) {
-      final draft = ChatParser.parse(
-        txt,
-        wallets: walletNames,
-        goals: goals,
-      );
+      final draft = ChatParser.parse(txt, goals: goals);
       if (draft != null) return draft;
     }
 
@@ -325,8 +265,7 @@ class GoRichStore extends ChangeNotifier {
       input: txt,
       profile: profile,
       rows: rows,
-      recurring: recurring,
-      wallets: walletNames,
+      fixedExpenses: fixedExpenses,
       goals: goals,
       pendingSyncCount: pendingCount,
     );
@@ -347,8 +286,6 @@ class GoRichStore extends ChangeNotifier {
     await db.clearChatNotes();
     await reload();
   }
-
-  // ---- Zero-Server Sync & Encrypted Backup ----
 
   Future<({String ip, int port})> toggleLanHost() async {
     if (lanSync.isHosting) {
@@ -420,7 +357,7 @@ class GoRichStore extends ChangeNotifier {
   Future<void> shareCsvExport() async {
     String q(String v) => '"${v.replaceAll('"', '""')}"';
     final lines = <String>[
-      'Tanggal,Pencatat,Jenis,Keterangan,Nominal,Kategori,Kepemilikan,Dompet,Tersinkron',
+      'Tanggal,Pencatat,Jenis,Keterangan,Nominal,Kategori,Kepemilikan,Tersinkron',
       ...rows.map((r) => [
             r.txDate,
             profile.nameOf(r.person),
@@ -429,7 +366,6 @@ class GoRichStore extends ChangeNotifier {
             '${r.amount}',
             r.category,
             r.scope,
-            r.walletName,
             r.isUnsynced ? 'Belum' : 'Ya',
           ].map(q).join(',')),
     ];

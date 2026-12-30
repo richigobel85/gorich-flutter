@@ -227,7 +227,7 @@ class _HomeShell extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.flag_outlined),
             selectedIcon: Icon(Icons.flag),
-            label: 'Impian',
+            label: 'Goals',
           ),
           NavigationDestination(
             icon: Icon(Icons.tune_outlined),

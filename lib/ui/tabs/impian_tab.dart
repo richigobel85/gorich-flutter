@@ -15,14 +15,6 @@ class ImpianTab extends StatefulWidget {
 }
 
 class _ImpianTabState extends State<ImpianTab> {
-  final _agreeCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _agreeCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _openGoalDialog([GoalItem? existing]) async {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
     final targetCtrl = TextEditingController(
@@ -34,15 +26,15 @@ class _ImpianTabState extends State<ImpianTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: Text(
-              existing == null ? 'Impian bersama baru' : 'Edit impian bersama'),
+          title:
+              Text(existing == null ? 'Goal bersama baru' : 'Edit goal bersama'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: titleCtrl,
                 decoration: const InputDecoration(
-                    labelText: 'Nama impian', hintText: 'Mis. DP Rumah'),
+                    labelText: 'Nama goal', hintText: 'Mis. DP Rumah'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -101,12 +93,6 @@ class _ImpianTabState extends State<ImpianTab> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final all = store.allTotals;
-    final savRows = store.rows
-        .where((r) => r.txType == 2 || r.txType == 3)
-        .toList()
-        .reversed
-        .take(12)
-        .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
@@ -117,7 +103,7 @@ class _ImpianTabState extends State<ImpianTab> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Impian Bersama (${store.goals.length})',
+                Text('Goals Bersama (${store.goals.length})',
                     style: const TextStyle(
                         fontWeight: FontWeight.w800, fontSize: 16)),
                 Text('Total terkumpul: ${rp(all.saved)}',
@@ -128,7 +114,7 @@ class _ImpianTabState extends State<ImpianTab> {
             FilledButton.icon(
               onPressed: () => _openGoalDialog(),
               icon: const Icon(Icons.add, size: 17),
-              label: const Text('Impian Baru'),
+              label: const Text('Goal Baru'),
             ),
           ],
         ),
@@ -139,7 +125,7 @@ class _ImpianTabState extends State<ImpianTab> {
               ((saved / (g.targetAmount > 0 ? g.targetAmount : 1)) * 100)
                   .round()
                   .clamp(0, 100);
-          final rem = (g.targetAmount - saved).clamp(0, 1 << 50);
+          final rem = g.targetAmount > saved ? g.targetAmount - saved : 0;
           final reached = saved >= g.targetAmount;
           String est = '';
           if (g.deadlineYm != null && g.deadlineYm!.length == 7 && !reached) {
@@ -166,7 +152,7 @@ class _ImpianTabState extends State<ImpianTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'IMPIAN KELUARGA${reached ? ' · 🏆 TERCAPAI' : ''}',
+                              'GOALS KELUARGA${reached ? ' · 🏆 TERCAPAI' : ''}',
                               style: const TextStyle(
                                 color: GoRichColors.gold,
                                 fontSize: 11,
@@ -210,7 +196,7 @@ class _ImpianTabState extends State<ImpianTab> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '${reached ? 'Impian tercapai!' : 'Kurang ${rp(rem)}'}$est',
+                    '${reached ? 'Goal tercapai!' : 'Kurang ${rp(rem)}'}$est',
                     style:
                         const TextStyle(color: Color(0xFFCBEDE2), fontSize: 12),
                   ),
@@ -269,83 +255,6 @@ class _ImpianTabState extends State<ImpianTab> {
             ),
           );
         }),
-
-        // Kesepakatan Pasangan
-        const SizedBox(height: 6),
-        Text('Kesepakatan Pasangan (${store.agreements.length})',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _agreeCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Tulis kesepakatan keuangan bersama…',
-                    ),
-                    onSubmitted: (v) async {
-                      await store.addAgreement(v);
-                      _agreeCtrl.clear();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () async {
-                    await store.addAgreement(_agreeCtrl.text);
-                    _agreeCtrl.clear();
-                  },
-                  child: const Text('Tambah'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        ...store.agreements.map(
-          (a) => Card(
-            child: CheckboxListTile(
-              value: a.isDone,
-              onChanged: (_) => store.toggleAgreement(a),
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text(
-                a.text,
-                style: TextStyle(
-                  decoration: a.isDone ? TextDecoration.lineThrough : null,
-                  color: a.isDone ? Theme.of(context).hintColor : null,
-                ),
-              ),
-              secondary: IconButton(
-                onPressed: () => store.deleteAgreement(a.id),
-                icon: const Icon(Icons.close, size: 18),
-              ),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-        const Text('Riwayat Mutasi Tabungan',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        if (savRows.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Center(
-                child: Text('Belum ada mutasi tabungan.',
-                    style: TextStyle(color: Theme.of(context).hintColor)),
-              ),
-            ),
-          )
-        else
-          ...savRows.map(
-            (r) => TxCard(
-              tx: r,
-              store: store,
-              onEdit: () => showTxEditorDialog(context, store, existing: r),
-              onDelete: () => store.deleteTransaction(r.id),
-            ),
-          ),
       ],
     );
   }

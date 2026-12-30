@@ -166,7 +166,6 @@ class TxCard extends StatelessWidget {
                 if (tx.txType == -1 || tx.txType == 1) MiniBadge(tx.category),
                 if (tx.txType == -1)
                   MiniBadge(tx.scope == 'pribadi' ? 'Pribadi' : 'Bersama'),
-                MiniBadge(tx.walletName),
                 if (tx.isUnsynced)
                   MiniBadge(
                     '🟡 Lokal',
@@ -234,25 +233,24 @@ Future<void> showTxEditorDialog(
 }) async {
   var person = existing?.person ?? store.activePerson;
   var txType = existing?.txType ?? draft?.txType ?? presetType ?? -1;
-  var descCtrl = TextEditingController(
+  final descCtrl = TextEditingController(
     text: existing?.description ??
         draft?.description ??
         (presetType == 2
-            ? 'Nabung impian'
+            ? 'Nabung goals'
             : presetType == 3
                 ? 'Tarik tabungan'
-                : ''),
+                : presetType == 1
+                    ? 'Pemasukan ${store.profile.nameOf(person)}'
+                    : ''),
   );
-  var amtCtrl = TextEditingController(
+  final amtCtrl = TextEditingController(
     text: existing != null
         ? '${existing.amount}'
         : (draft != null ? '${draft.amount}' : ''),
   );
   var txDate = existing?.txDate ?? draft?.txDate ?? todayIso();
   var scope = existing?.scope ?? draft?.scope ?? 'bersama';
-  var wallet = existing?.walletName ??
-      draft?.walletName ??
-      (store.walletNames.isNotEmpty ? store.walletNames.first : 'Bank');
   var goalId = existing?.goalId ??
       draft?.goalId ??
       presetGoalId ??
@@ -273,8 +271,9 @@ Future<void> showTxEditorDialog(
         final amtVal = int.tryParse(amtCtrl.text.trim()) ?? 0;
 
         return AlertDialog(
-          title: Text(
-              existing == null ? 'Konfirmasi catatan' : 'Edit catatan'),
+          title: Text(existing == null
+              ? (txType == 1 ? 'Tambah Pemasukan' : 'Konfirmasi catatan')
+              : 'Edit catatan'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -370,19 +369,6 @@ Future<void> showTxEditorDialog(
                         .toList(),
                     onChanged: (v) => setState(() => cat = v ?? cats.last),
                   ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: store.walletNames.contains(wallet)
-                      ? wallet
-                      : store.walletNames.first,
-                  decoration:
-                      const InputDecoration(labelText: 'Dompet / Sumber'),
-                  items: store.walletNames
-                      .map((w) => DropdownMenuItem(value: w, child: Text(w)))
-                      .toList(),
-                  onChanged: (v) =>
-                      setState(() => wallet = v ?? store.walletNames.first),
-                ),
                 if (txType == -1) ...[
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
@@ -403,8 +389,7 @@ Future<void> showTxEditorDialog(
                   DropdownButtonFormField<String>(
                     value:
                         store.goals.any((g) => g.id == goalId) ? goalId : null,
-                    decoration:
-                        const InputDecoration(labelText: 'Target Impian'),
+                    decoration: const InputDecoration(labelText: 'Goals'),
                     items: store.goals
                         .map((g) => DropdownMenuItem(
                               value: g.id,
@@ -447,7 +432,7 @@ Future<void> showTxEditorDialog(
                   }
                   if (n > avail) {
                     setState(() => warn =
-                        'Saldo impian hanya ${rp(avail < 0 ? 0 : avail)}. Tidak cukup ditarik.');
+                        'Saldo goal hanya ${rp(avail < 0 ? 0 : avail)}. Tidak cukup ditarik.');
                     return;
                   }
                 }
@@ -464,7 +449,6 @@ Future<void> showTxEditorDialog(
                       ? cat
                       : (txType == 0 ? 'Transfer' : 'Tabungan'),
                   scope: txType == -1 ? scope : 'bersama',
-                  walletName: wallet,
                   goalId: (txType == 2 || txType == 3) ? goalId : null,
                   recId: existing?.recId,
                   createdAt: existing?.createdAt ?? now,

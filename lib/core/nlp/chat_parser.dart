@@ -15,7 +15,6 @@ class ParsedDraft {
   final String txDate;
   final String category;
   final String scope;
-  final String walletName;
   final String? goalId;
 
   const ParsedDraft({
@@ -25,7 +24,6 @@ class ParsedDraft {
     required this.txDate,
     required this.category,
     required this.scope,
-    required this.walletName,
     this.goalId,
   });
 }
@@ -141,33 +139,14 @@ class ChatParser {
     return 'Lainnya';
   }
 
-  static String detectWallet(String text, List<String> wallets) {
-    final s = text.toLowerCase();
-    for (final w in wallets) {
-      if (s.contains(w.toLowerCase())) return w;
-    }
-    if (RegExp(r'\b(cash|tunai)\b').hasMatch(s) && wallets.contains('Tunai')) {
-      return 'Tunai';
-    }
-    if (RegExp(r'\b(gopay|ovo|dana|shopeepay|linkaja|qris|ewallet|e-wallet)\b')
-            .hasMatch(s) &&
-        wallets.contains('E-Wallet')) {
-      return 'E-Wallet';
-    }
-    if (RegExp(r'\b(bca|bri|bni|mandiri|bsi|jago|seabank|rekening|atm|bank)\b')
-            .hasMatch(s) &&
-        wallets.contains('Bank')) {
-      return 'Bank';
-    }
-    return wallets.isNotEmpty ? wallets.first : 'Bank';
-  }
-
   static String? detectGoal(String text, List<GoalItem> goals) {
     if (goals.isEmpty) return null;
     final s = text.toLowerCase();
     for (final g in goals) {
-      final words =
-          g.title.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length >= 3);
+      final words = g.title
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((w) => w.length >= 3);
       if (words.any(s.contains)) return g.id;
     }
     return goals.first.id;
@@ -183,7 +162,6 @@ class ChatParser {
 
   static ParsedDraft? parse(
     String input, {
-    required List<String> wallets,
     required List<GoalItem> goals,
   }) {
     final raw = input.trim();
@@ -210,9 +188,9 @@ class ChatParser {
 
     var t = -1;
     final isWithdraw = RegExp(
-                r'\b(tarik|cair(kan)?|ambil)\b.*\b(tabung|nabung|target|impian|celengan)')
+                r'\b(tarik|cair(kan)?|ambil)\b.*\b(tabung|nabung|target|goal|goals|celengan)')
             .hasMatch(lower) ||
-        RegExp(r'\b(tabung(an)?|target|impian)\b.*\b(tarik|cair)')
+        RegExp(r'\b(tabung(an)?|target|goal|goals)\b.*\b(tarik|cair)')
             .hasMatch(lower);
     final isSave =
         RegExp(r'\b(nabung|menabung|tabung(an)?|sisih(kan)?|celeng(an)?)\b')
@@ -220,9 +198,9 @@ class ChatParser {
     final isExpenseTrap = RegExp(
             r'\b(tiket\s+masuk|biaya\s+masuk|masuk\s+tol|parkir\s+masuk|uang\s+masuk\s+sekolah|kirim\s+paket|kirim\s+barang|kirim\s+dokumen|ongkir|jne|jnt|sicepat|anteraja|gosend|grabexpress)\b')
         .hasMatch(lower);
-    final isIncomeTransfer =
-        RegExp(r'\b(terima\s+transfer|transfer\s+masuk|ditransfer|dapat\s+transfer)\b')
-            .hasMatch(lower);
+    final isIncomeTransfer = RegExp(
+            r'\b(terima\s+transfer|transfer\s+masuk|ditransfer|dapat\s+transfer)\b')
+        .hasMatch(lower);
     final isTransfer =
         RegExp(r'\b(transfer|tf|kirim(\s+uang|\s+saldo)?)\b').hasMatch(lower);
     final isIncome = RegExp(
@@ -256,7 +234,6 @@ class ChatParser {
         ? 'pribadi'
         : 'bersama';
     final cat = detectCategory(desc, t);
-    final wallet = detectWallet(raw, wallets);
     final goalId = (t == 2 || t == 3) ? detectGoal(raw, goals) : null;
 
     return ParsedDraft(
@@ -266,7 +243,6 @@ class ChatParser {
       txDate: date,
       category: cat,
       scope: scope,
-      walletName: wallet,
       goalId: goalId,
     );
   }

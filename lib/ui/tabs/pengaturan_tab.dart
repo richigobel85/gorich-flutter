@@ -23,11 +23,12 @@ class PengaturanTab extends StatefulWidget {
 class _PengaturanTabState extends State<PengaturanTab> {
   late TextEditingController _n0;
   late TextEditingController _n1;
-  late TextEditingController _payday;
-  late TextEditingController _budget;
-  final _walletCtrl = TextEditingController();
+  late TextEditingController _pd0;
+  late TextEditingController _pd1;
+  late TextEditingController _sal0;
+  late TextEditingController _sal1;
   final _passCtrl = TextEditingController();
-  late String _budgetScope;
+  late bool _autoSync;
 
   @override
   void initState() {
@@ -35,18 +36,21 @@ class _PengaturanTabState extends State<PengaturanTab> {
     final p = widget.store.profile;
     _n0 = TextEditingController(text: p.name0);
     _n1 = TextEditingController(text: p.name1);
-    _payday = TextEditingController(text: '${p.payday}');
-    _budget = TextEditingController(text: '${p.budget}');
-    _budgetScope = p.budgetScope;
+    _pd0 = TextEditingController(text: '${p.payday0}');
+    _pd1 = TextEditingController(text: '${p.payday1}');
+    _sal0 = TextEditingController(text: '${p.salary0}');
+    _sal1 = TextEditingController(text: '${p.salary1}');
+    _autoSync = p.autoSync;
   }
 
   @override
   void dispose() {
     _n0.dispose();
     _n1.dispose();
-    _payday.dispose();
-    _budget.dispose();
-    _walletCtrl.dispose();
+    _pd0.dispose();
+    _pd1.dispose();
+    _sal0.dispose();
+    _sal1.dispose();
     _passCtrl.dispose();
     super.dispose();
   }
@@ -55,232 +59,135 @@ class _PengaturanTabState extends State<PengaturanTab> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
   }
 
-  Future<void> _openRecurringDialog() async {
+  Future<void> _openFixedExpenseDialog() async {
     var person = widget.store.activePerson;
-    var txType = -1;
     final descCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     final dayCtrl = TextEditingController(text: '5');
-    var cat = kExpCategories.first;
-    var wallet = widget.store.walletNames.first;
+    var cat = 'Tagihan';
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) {
-          final cats = txType == 1 ? kIncCategories : kExpCategories;
-          if (!cats.contains(cat)) cat = cats.first;
-          return AlertDialog(
-            title: const Text('Tambah transaksi rutin'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: person,
-                          decoration:
-                              const InputDecoration(labelText: 'Pencatat'),
-                          items: [
-                            DropdownMenuItem(
-                                value: 0,
-                                child: Text(widget.store.profile.name0)),
-                            DropdownMenuItem(
-                                value: 1,
-                                child: Text(widget.store.profile.name1)),
-                          ],
-                          onChanged: (v) => setState(() => person = v ?? 0),
-                        ),
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Tambah pengeluaran tetap'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  value: person,
+                  decoration: const InputDecoration(labelText: 'Penanggung'),
+                  items: [
+                    DropdownMenuItem(
+                        value: 0, child: Text(widget.store.profile.name0)),
+                    DropdownMenuItem(
+                        value: 1, child: Text(widget.store.profile.name1)),
+                  ],
+                  onChanged: (v) => setState(() => person = v ?? 0),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Keterangan',
+                      hintText: 'Listrik, WiFi, Cicilan, BPJS'),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: amtCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'Nominal (Rp)'),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: txType,
-                          decoration: const InputDecoration(labelText: 'Jenis'),
-                          items: const [
-                            DropdownMenuItem(
-                                value: -1, child: Text('Pengeluaran')),
-                            DropdownMenuItem(
-                                value: 1, child: Text('Pemasukan')),
-                          ],
-                          onChanged: (v) => setState(() => txType = v ?? -1),
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: dayCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'Tgl (1-28)'),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Keterangan',
-                        hintText: 'Listrik, WiFi, Cicilan, Gaji'),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: amtCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Nominal (Rp)'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: dayCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Tgl (1-28)'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: cat,
-                    decoration: const InputDecoration(labelText: 'Kategori'),
-                    items: cats
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                        .toList(),
-                    onChanged: (v) => setState(() => cat = v ?? cats.first),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: wallet,
-                    decoration: const InputDecoration(labelText: 'Dompet'),
-                    items: widget.store.walletNames
-                        .map((w) => DropdownMenuItem(value: w, child: Text(w)))
-                        .toList(),
-                    onChanged: (v) => setState(
-                        () => wallet = v ?? widget.store.walletNames.first),
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: cat,
+                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  items: kExpCategories
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) => setState(() => cat = v ?? 'Tagihan'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Batal')),
-              FilledButton(
-                onPressed: () async {
-                  final d = descCtrl.text.trim();
-                  final n = int.tryParse(amtCtrl.text.trim()) ?? 0;
-                  final day = (int.tryParse(dayCtrl.text.trim()) ?? 1)
-                      .clamp(1, 28);
-                  if (d.isEmpty || n <= 0) return;
-                  await widget.store.addRecurring(RecurringRule(
-                    id: const Uuid().v4(),
-                    person: person,
-                    txType: txType,
-                    amount: n,
-                    description: d,
-                    category: cat,
-                    scope: 'bersama',
-                    walletName: wallet,
-                    dayOfMonth: day,
-                    updatedAt: DateTime.now().millisecondsSinceEpoch,
-                  ));
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
-          );
-        },
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal')),
+            FilledButton(
+              onPressed: () async {
+                final d = descCtrl.text.trim();
+                final n = int.tryParse(amtCtrl.text.trim()) ?? 0;
+                final day =
+                    (int.tryParse(dayCtrl.text.trim()) ?? 1).clamp(1, 28);
+                if (d.isEmpty || n <= 0) return;
+                await widget.store.addFixedExpense(FixedExpenseRule(
+                  id: const Uuid().v4(),
+                  person: person,
+                  amount: n,
+                  description: d,
+                  category: cat,
+                  scope: 'bersama',
+                  dayOfMonth: day,
+                  updatedAt: DateTime.now().millisecondsSinceEpoch,
+                ));
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _saveAllSettings() async {
+    final a = _n0.text.trim();
+    final b = _n1.text.trim();
+    if (a.isEmpty || b.isEmpty || a.toLowerCase() == b.toLowerCase()) {
+      _msg('Isi dua nama profil yang berbeda');
+      return;
+    }
+    await widget.store.saveSettings(
+      name0: a,
+      name1: b,
+      payday0: int.tryParse(_pd0.text.trim()) ?? 25,
+      payday1: int.tryParse(_pd1.text.trim()) ?? 25,
+      salary0: int.tryParse(_sal0.text.trim()) ?? 0,
+      salary1: int.tryParse(_sal1.text.trim()) ?? 0,
+      autoSync: _autoSync,
+    );
+    _msg('Pengaturan disimpan');
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final p = store.profile;
-    final all = store.allTotals;
+    final autoBudget = store.runway.autoMonthlyBudget;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
       children: [
-        const Text('Profil, Gajian & Tampilan',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _n0,
-                        decoration: const InputDecoration(labelText: 'Nama 1'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _n1,
-                        decoration: const InputDecoration(labelText: 'Nama 2'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _payday,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Tgl gajian (1-31)'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: store.toggleDarkMode,
-                        icon: Icon(p.darkMode
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined),
-                        label: Text(p.darkMode ? 'Mode Terang' : 'Mode Gelap'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () async {
-                      final a = _n0.text.trim();
-                      final b = _n1.text.trim();
-                      if (a.isEmpty ||
-                          b.isEmpty ||
-                          a.toLowerCase() == b.toLowerCase()) {
-                        _msg('Isi dua nama yang berbeda');
-                        return;
-                      }
-                      await store.updateProfilePrefs(
-                        name0: a,
-                        name1: b,
-                        payday: int.tryParse(_payday.text.trim()) ?? 25,
-                      );
-                      _msg('Profil & tanggal gajian disimpan');
-                    },
-                    child: const Text('Simpan profil & gajian'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-        const Text('Koneksi & Sinkronisasi Tanpa Server',
+        // 1. Profil & Jadwal Gajian Ayah / Ibu + Anggaran Otomatis
+        const Text('Profil & Gajian Pasangan',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         Card(
           child: Padding(
@@ -288,116 +195,109 @@ class _PengaturanTabState extends State<PengaturanTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Ruang ${p.roomId}',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: Theme.of(context).hintColor)),
-                          Text(
-                            store.pendingCount > 0
-                                ? '🟡 ${store.pendingCount} transaksi lokal baru'
-                                : '🟢 Tersinkron pukul ${fmtTimeHm(p.lastSyncAt)}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                    FilledButton(
-                      onPressed: widget.onOpenSync,
-                      child: const Text('Sinkronkan'),
-                    ),
-                  ],
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: p.autoSync,
-                  onChanged: (v) async {
-                    await store.setAutoSync(v);
-                    _msg(v
-                        ? 'Auto-sync lokal aktif'
-                        : 'Mode tunda sinkronisasi aktif');
-                  },
-                  title: const Text('Tandai otomatis tersinkron saat mencatat',
-                      style: TextStyle(fontSize: 13.5)),
-                ),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: QrImageView(
-                      data: 'gorich://${p.roomId}',
-                      size: 132,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Center(
-                  child: Text(
-                    'QR Ruang Keluarga · ${p.roomId}',
-                    style: TextStyle(
-                        fontSize: 12, color: Theme.of(context).hintColor),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-        const Text('Anggaran Bulanan',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
+                // Ayah
                 Row(
                   children: [
                     Expanded(
+                      flex: 2,
                       child: TextField(
-                        controller: _budget,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Batas rupiah'),
+                        controller: _n0,
+                        decoration: const InputDecoration(labelText: 'Profil 1'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: _budgetScope,
-                        decoration:
-                            const InputDecoration(labelText: 'Cakupan'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'all', child: Text('Semua')),
-                          DropdownMenuItem(
-                              value: 'bersama', child: Text('Bersama')),
-                        ],
-                        onChanged: (v) =>
-                            setState(() => _budgetScope = v ?? 'all'),
+                      child: TextField(
+                        controller: _pd0,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Tgl Gaji'),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _sal0,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Nominal Gaji ${_n0.text.isEmpty ? 'Ayah' : _n0.text} (Rp)',
+                  ),
+                ),
+                const Divider(height: 22),
+                // Ibu
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        controller: _n1,
+                        decoration: const InputDecoration(labelText: 'Profil 2'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _pd1,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Tgl Gaji'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _sal1,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Nominal Gaji ${_n1.text.isEmpty ? 'Ibu' : _n1.text} (Rp)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Info Anggaran Otomatis dari Total Pemasukan
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFF17342C)
+                        : const Color(0xFFEEF3EE),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Anggaran bulanan (otomatis dari total pemasukan)',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        rp(autoBudget),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: GoRichColors.emeraldBright),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _autoSync,
+                  onChanged: (v) => setState(() => _autoSync = v),
+                  title: const Text('Tandai otomatis tersinkron saat mencatat',
+                      style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(height: 4),
+                // SATU-SATUNYA TOMBOL SIMPAN DI PENGATURAN
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () async {
-                      await store.updateBudget(
-                          int.tryParse(_budget.text.trim()) ?? 0, _budgetScope);
-                      _msg('Anggaran bulanan disimpan');
-                    },
-                    child: const Text('Simpan anggaran'),
+                    onPressed: _saveAllSettings,
+                    child: const Text('Simpan Pengaturan'),
                   ),
                 ),
               ],
@@ -405,177 +305,215 @@ class _PengaturanTabState extends State<PengaturanTab> {
           ),
         ),
 
+        // 2. Pengeluaran Tetap (sebelumnya Transaksi Rutin)
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Transaksi Rutin (${store.recurring.length})',
+            Text('Pengeluaran Tetap (${store.fixedExpenses.length})',
                 style:
                     const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            FilledButton(
-              onPressed: _openRecurringDialog,
-              child: const Text('+ Tambah'),
+            OutlinedButton.icon(
+              onPressed: _openFixedExpenseDialog,
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Tambah'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
             ),
           ],
         ),
-        ...store.recurring.map(
-          (r) => Card(
-            child: ListTile(
-              title: Text(r.description,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle:
-                  Text('Tgl ${r.dayOfMonth} · ${rp(r.amount)} · ${r.category}'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton(
-                    onPressed: () async {
-                      await store.recordRecurring(r);
-                      _msg('"${r.description}" dicatat');
-                    },
-                    child: const Text('Catat'),
-                  ),
-                  IconButton(
-                    onPressed: () => store.deleteRecurring(r.id),
-                    icon: const Icon(Icons.delete_outline,
-                        color: GoRichColors.negLight),
-                  ),
-                ],
+        if (store.fixedExpenses.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                'Belum ada pengeluaran tetap (listrik, internet, cicilan).',
+                style: TextStyle(
+                    fontSize: 12.5, color: Theme.of(context).hintColor),
+              ),
+            ),
+          )
+        else
+          ...store.fixedExpenses.map(
+            (r) => Card(
+              child: ListTile(
+                dense: true,
+                title: Text(r.description,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle:
+                    Text('Tgl ${r.dayOfMonth} · ${rp(r.amount)} · ${r.category}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () async {
+                        await store.recordFixedExpense(r);
+                        _msg('"${r.description}" dicatat');
+                      },
+                      child: const Text('Catat'),
+                    ),
+                    IconButton(
+                      onPressed: () => store.deleteFixedExpense(r.id),
+                      icon: const Icon(Icons.delete_outline,
+                          size: 19, color: GoRichColors.negLight),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
 
+        // 3. Koneksi & Sinkronisasi Tanpa Server
         const SizedBox(height: 12),
-        const Text('Dompet / Sumber Dana',
+        const Text('Koneksi & Sinkronisasi',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(12),
+            child: Row(
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: store.walletNames
-                      .map((w) => Chip(label: Text('$w · ${rp(all.walletBal[w] ?? 0)}')))
-                      .toList(),
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: QrImageView(
+                    data: 'gorich://${p.roomId}',
+                    size: 72,
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _walletCtrl,
-                        decoration: const InputDecoration(
-                            hintText: 'Tambah dompet (mis. BCA, GoPay)'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Ruang ${p.roomId}',
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: Theme.of(context).hintColor)),
+                      Text(
+                        store.pendingCount > 0
+                            ? '🟡 ${store.pendingCount} catatan lokal baru'
+                            : '🟢 Tersinkron ${fmtTimeHm(p.lastSyncAt)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () async {
-                        final w = _walletCtrl.text.trim();
-                        if (w.isEmpty) return;
-                        await store.addWallet(w);
-                        _walletCtrl.clear();
-                        _msg('Dompet "$w" ditambahkan');
-                      },
-                      child: const Text('Tambah'),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      OutlinedButton(
+                        onPressed: widget.onOpenSync,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        child: const Text('Buka menu sinkronisasi'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
 
+        // 4. Keamanan & Backup Terenkripsi (Ringkas & Sederhana)
         const SizedBox(height: 12),
-        const Text('Keamanan & Backup Terenkripsi (AES-256)',
+        const Text('Keamanan & Backup',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             child: Column(
               children: [
                 TextField(
                   controller: _passCtrl,
                   obscureText: true,
+                  style: const TextStyle(fontSize: 13.5),
                   decoration: const InputDecoration(
-                    labelText: 'Kata sandi / PIN backup (min 4 karakter)',
+                    isDense: true,
+                    hintText: 'PIN / sandi backup AES-256 (min 4 karakter)',
+                    prefixIcon: Icon(Icons.lock_outline, size: 18),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
-                      child: FilledButton(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
                         onPressed: () async {
                           final pw = _passCtrl.text.trim();
                           if (pw.length < 4) {
-                            _msg('Isi kata sandi minimal 4 karakter');
+                            _msg('Isi PIN minimal 4 karakter');
                             return;
                           }
                           await store.shareEncryptedBackup(pw);
                         },
-                        child: const Text('🔒 Backup'),
+                        child: const Text('Backup',
+                            style: TextStyle(fontSize: 12.5)),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
                         onPressed: () async {
                           final pw = _passCtrl.text.trim();
                           if (pw.length < 4) {
-                            _msg('Masukkan kata sandi dulu');
+                            _msg('Masukkan PIN dulu');
                             return;
                           }
                           try {
                             final n = await store.restoreEncryptedBackup(pw);
-                            if (n != null) {
-                              _msg('$n data dipulihkan dari backup');
-                            }
+                            if (n != null) _msg('$n data dipulihkan');
                           } catch (_) {
-                            _msg('Kata sandi salah atau file rusak');
+                            _msg('PIN salah atau file rusak');
                           }
                         },
-                        child: const Text('🔓 Pulihkan'),
+                        child: const Text('Pulihkan',
+                            style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        onPressed: store.shareCsvExport,
+                        child:
+                            const Text('CSV', style: TextStyle(fontSize: 12.5)),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: store.shareCsvExport,
-                    icon: const Icon(Icons.table_chart_outlined, size: 18),
-                    label: const Text('Export Laporan CSV (Excel)'),
-                  ),
-                ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          await store.resetDemo();
-                          _msg('Data contoh dimuat ulang');
-                        },
-                        child: const Text('Data contoh'),
-                      ),
+                    TextButton(
+                      onPressed: () async {
+                        await store.resetDemo();
+                        _msg('Data contoh dimuat');
+                      },
+                      child: const Text('Muat data contoh',
+                          style: TextStyle(fontSize: 12)),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                            foregroundColor: GoRichColors.negLight),
-                        onPressed: () async {
-                          await store.clearAllTx();
-                          _msg('Riwayat transaksi dikosongkan');
-                        },
-                        child: const Text('Kosongkan'),
-                      ),
+                    TextButton(
+                      onPressed: () async {
+                        await store.clearAllTx();
+                        _msg('Riwayat dikosongkan');
+                      },
+                      child: const Text('Kosongkan data',
+                          style: TextStyle(
+                              fontSize: 12, color: GoRichColors.negLight)),
                     ),
                   ],
                 ),

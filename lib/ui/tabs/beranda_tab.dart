@@ -24,22 +24,19 @@ class BerandaTab extends StatelessWidget {
     final ymNow = todayIso().substring(0, 7);
     final mNow = FinanceEngine.computeTotals(
       store.rows.where((r) => r.txDate.startsWith(ymNow)).toList(),
-      wallets: store.walletNames,
       goals: store.goals,
     );
-    final budgetUsed = store.profile.budgetScope == 'bersama'
-        ? mNow.bersamaSpent
-        : mNow.spent;
-    final budgetPct = store.profile.budget > 0
-        ? ((budgetUsed / store.profile.budget) * 100).round()
-        : 0;
-    final pendingRec =
-        FinanceEngine.pendingRecurringThisMonth(store.recurring, store.rows);
+    final autoBudget = runway.autoMonthlyBudget;
+    final budgetUsed = mNow.spent;
+    final budgetPct =
+        autoBudget > 0 ? ((budgetUsed / autoBudget) * 100).round() : 0;
+    final pendingFixed =
+        FinanceEngine.pendingFixedThisMonth(store.fixedExpenses, store.rows);
 
     final filtered = store.rows.reversed.where((r) {
       if (store.searchQuery.isNotEmpty) {
         final hay =
-            '${r.description} ${r.category} ${r.walletName} ${store.profile.nameOf(r.person)}'
+            '${r.description} ${r.category} ${store.profile.nameOf(r.person)}'
                 .toLowerCase();
         if (!hay.contains(store.searchQuery.toLowerCase())) return false;
       }
@@ -50,16 +47,13 @@ class BerandaTab extends StatelessWidget {
           (r.txType != -1 || r.scope != store.filterScope)) {
         return false;
       }
-      if (store.filterCat != 'all' && r.category != store.filterCat) {
-        return false;
-      }
       return true;
     }).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
-        // 1. Kartu Menunggu Sinkronisasi Pasangan (persis konsep user)
+        // 1. Kartu Menunggu Sinkronisasi Pasangan
         if (store.pendingCount > 0)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -162,8 +156,8 @@ class BerandaTab extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Gajian tgl ${store.profile.payday} · Dana bebas ${rp(runway.freeFunds)}'
-                          '${runway.reservedBills > 0 ? ' (cadangan tagihan ${rp(runway.reservedBills)})' : ''}',
+                          'Gajian terdekat ${runway.nextPaydayOwner} tgl ${runway.nextPaydayDate} · Dana bebas ${rp(runway.freeFunds)}'
+                          '${runway.reservedBills > 0 ? ' (cadangan pengeluaran tetap ${rp(runway.reservedBills)})' : ''}',
                           style: const TextStyle(
                             color: Color(0xFFCBEDE2),
                             fontSize: 12,
@@ -188,8 +182,7 @@ class BerandaTab extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _HeroMetric('Saldo Keluarga', rp(all.sum), Colors.white),
-                  _HeroMetric(
-                      'Tabungan Impian', rp(all.saved), GoRichColors.gold),
+                  _HeroMetric('Tabungan Goals', rp(all.saved), GoRichColors.gold),
                   _HeroMetric('Total Aset', rp(all.totalAsset), Colors.white),
                 ],
               ),
@@ -198,30 +191,31 @@ class BerandaTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // 3. Tombol Besar Aksi Cepat
+        // 3. Tombol Besar: Catat Pengeluaran & Tambah Pemasukan (Ayah/Ibu)
         Row(
           children: [
             Expanded(
               child: FilledButton.icon(
                 onPressed: () =>
                     showTxEditorDialog(context, store, presetType: -1),
-                icon: const Icon(Icons.add, size: 19),
-                label: const Text('Catat Cepat'),
+                icon: const Icon(Icons.remove_circle_outline, size: 18),
+                label: const Text('Pengeluaran'),
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: FilledButton.icon(
-                onPressed: () => store.setTab(1),
-                icon: const Icon(Icons.assessment_outlined, size: 18),
-                label: const Text('Rapat Keuangan'),
+                onPressed: () =>
+                    showTxEditorDialog(context, store, presetType: 1),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('Pemasukan'),
                 style: FilledButton.styleFrom(
                   backgroundColor: GoRichColors.goldBtn,
                   foregroundColor: const Color(0xFF2B1D00),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
               ),
             ),
@@ -229,48 +223,8 @@ class BerandaTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // 4. Ringkasan Dompet
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: store.walletNames.map((w) {
-            final v = all.walletBal[w] ?? 0;
-            return SizedBox(
-              width: (MediaQuery.of(context).size.width - 36) / 2,
-              child: Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(11),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(w,
-                          style: TextStyle(
-                              fontSize: 12, color: Theme.of(context).hintColor)),
-                      const SizedBox(height: 2),
-                      Text(
-                        rp(v),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14.5,
-                          color: v < 0
-                              ? (dark
-                                  ? GoRichColors.negDark
-                                  : GoRichColors.negLight)
-                              : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 10),
-
-        // 5. Progres Anggaran Bulanan
-        if (store.profile.budget > 0)
+        // 4. Anggaran Bulanan Otomatis (dari Total Pemasukan)
+        if (autoBudget > 0)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -280,7 +234,7 @@ class BerandaTab extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Anggaran ${fmtMonthFull(ymNow)}',
+                      Text('Anggaran ${fmtMonthFull(ymNow)} (Otomatis)',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                       Text(
                         '$budgetPct%',
@@ -300,7 +254,7 @@ class BerandaTab extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                     child: LinearProgressIndicator(
                       minHeight: 9,
-                      value: (budgetUsed / store.profile.budget).clamp(0.0, 1.0),
+                      value: (budgetUsed / autoBudget).clamp(0.0, 1.0),
                       color: budgetPct >= 100
                           ? GoRichColors.negLight
                           : (budgetPct >= 80
@@ -313,16 +267,16 @@ class BerandaTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                          'Terpakai ${rp(budgetUsed)} / ${rp(store.profile.budget)}',
+                          'Terpakai ${rp(budgetUsed)} / ${rp(autoBudget)}',
                           style: TextStyle(
                               fontSize: 12, color: Theme.of(context).hintColor)),
                       Text(
-                        budgetUsed > store.profile.budget
-                            ? 'Lebih ${rp(budgetUsed - store.profile.budget)}'
-                            : 'Sisa ${rp(store.profile.budget - budgetUsed)}',
+                        budgetUsed > autoBudget
+                            ? 'Lebih ${rp(budgetUsed - autoBudget)}'
+                            : 'Sisa ${rp(autoBudget - budgetUsed)}',
                         style: TextStyle(
                           fontSize: 12,
-                          color: budgetUsed > store.profile.budget
+                          color: budgetUsed > autoBudget
                               ? (dark
                                   ? GoRichColors.negDark
                                   : GoRichColors.negLight)
@@ -336,22 +290,21 @@ class BerandaTab extends StatelessWidget {
             ),
           ),
 
-        // 6. Pengingat Rutin Bulan Ini
-        if (pendingRec.isNotEmpty) ...[
+        // 5. Pengeluaran Tetap Bulan Ini
+        if (pendingFixed.isNotEmpty) ...[
           const SizedBox(height: 12),
-          const Text('Pengingat rutin bulan ini',
+          const Text('Pengeluaran tetap bulan ini',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           const SizedBox(height: 4),
-          ...pendingRec.map(
+          ...pendingFixed.map(
             (r) => Card(
               child: ListTile(
                 title: Text(r.description,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text(
-                    'Tgl ${r.dayOfMonth} · ${rp(r.amount)} (${typeLabel(r.txType)})'),
+                subtitle: Text('Tgl ${r.dayOfMonth} · ${rp(r.amount)}'),
                 trailing: FilledButton(
                   onPressed: () async {
-                    await store.recordRecurring(r);
+                    await store.recordFixedExpense(r);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -367,7 +320,7 @@ class BerandaTab extends StatelessWidget {
           ),
         ],
 
-        // 7. Pencarian & Filter Riwayat
+        // 6. Pencarian & Filter Riwayat
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -377,8 +330,7 @@ class BerandaTab extends StatelessWidget {
                     const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
             if (store.searchQuery.isNotEmpty ||
                 store.filterType != 'all' ||
-                store.filterScope != 'all' ||
-                store.filterCat != 'all')
+                store.filterScope != 'all')
               TextButton(
                 onPressed: store.resetFilter,
                 child: const Text('Reset filter'),
@@ -387,7 +339,7 @@ class BerandaTab extends StatelessWidget {
         ),
         TextField(
           decoration: const InputDecoration(
-            hintText: 'Cari keterangan, kategori, dompet…',
+            hintText: 'Cari keterangan, kategori…',
             prefixIcon: Icon(Icons.search, size: 19),
           ),
           onChanged: (v) => store.updateFilter(q: v),

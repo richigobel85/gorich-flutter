@@ -6,7 +6,6 @@ import 'package:gorich_app/core/models.dart';
 import 'package:gorich_app/core/nlp/chat_parser.dart';
 
 void main() {
-  final wallets = ['Tunai', 'Bank', 'E-Wallet'];
   final goals = [
     const GoalItem(
         id: 'g1',
@@ -19,39 +18,33 @@ void main() {
 
   group('ChatParser', () {
     test('parses Indonesian formats, quantities, and traps accurately', () {
-      final p1 = ChatParser.parse('Kopi 2 gelas 45rb',
-          wallets: wallets, goals: goals)!;
+      final p1 = ChatParser.parse('Kopi 2 gelas 45rb', goals: goals)!;
       expect(p1.amount, 45000);
       expect(p1.txType, -1);
       expect(p1.category, 'Makan & Minum');
       expect(p1.description, 'Kopi 2 gelas');
 
-      final p2 = ChatParser.parse('1.5jt gaji', wallets: wallets, goals: goals)!;
+      final p2 = ChatParser.parse('1.5jt gaji', goals: goals)!;
       expect(p2.amount, 1500000);
       expect(p2.txType, 1);
       expect(p2.category, 'Gaji');
 
-      final p3 = ChatParser.parse('Tiket masuk 50rb',
-          wallets: wallets, goals: goals)!;
+      final p3 = ChatParser.parse('Tiket masuk 50rb', goals: goals)!;
       expect(p3.txType, -1);
       expect(p3.category, 'Hiburan');
 
-      final p4 = ChatParser.parse('Kirim paket JNE 25rb',
-          wallets: wallets, goals: goals)!;
+      final p4 = ChatParser.parse('Kirim paket JNE 25rb', goals: goals)!;
       expect(p4.txType, -1);
 
-      final p5 = ChatParser.parse('Tarik tabungan 100rb',
-          wallets: wallets, goals: goals)!;
+      final p5 = ChatParser.parse('Tarik tabungan 100rb', goals: goals)!;
       expect(p5.txType, 3);
       expect(p5.amount, 100000);
 
-      final p6 = ChatParser.parse('Nabung liburan 250rb',
-          wallets: wallets, goals: goals)!;
+      final p6 = ChatParser.parse('Nabung liburan 250rb', goals: goals)!;
       expect(p6.txType, 2);
       expect(p6.goalId, 'g1');
 
-      expect(ChatParser.parse('beli 2 gelas', wallets: wallets, goals: goals),
-          isNull);
+      expect(ChatParser.parse('beli 2 gelas', goals: goals), isNull);
     });
   });
 
@@ -63,9 +56,10 @@ void main() {
       role: 0,
       name0: 'Ayah',
       name1: 'Ibu',
-      payday: 25,
-      budget: 5000000,
-      budgetScope: 'all',
+      payday0: 25,
+      payday1: 28,
+      salary0: 6500000,
+      salary1: 5500000,
       darkMode: false,
       autoSync: false,
       lastSyncAt: 0,
@@ -74,20 +68,32 @@ void main() {
 
     final t = todayIso();
     final rows = [
-      TxItem(id: '1', deviceId: 'dev1', person: 0, txType: 1, amount: 6000000, description: 'Gaji Ayah', txDate: t, category: 'Gaji', scope: 'bersama', walletName: 'Bank', createdAt: 1, updatedAt: 1),
-      TxItem(id: '2', deviceId: 'dev1', person: 1, txType: 1, amount: 4000000, description: 'Gaji Ibu', txDate: t, category: 'Gaji', scope: 'bersama', walletName: 'E-Wallet', createdAt: 2, updatedAt: 2),
-      TxItem(id: '3', deviceId: 'dev1', person: 0, txType: -1, amount: 1000000, description: 'Belanja', txDate: t, category: 'Belanja', scope: 'bersama', walletName: 'E-Wallet', createdAt: 3, updatedAt: 3),
-      TxItem(id: '4', deviceId: 'dev1', person: 0, txType: 2, amount: 2000000, description: 'Nabung', txDate: t, category: 'Tabungan', scope: 'bersama', walletName: 'Bank', goalId: 'g1', createdAt: 4, updatedAt: 4),
-      TxItem(id: '5', deviceId: 'dev1', person: 1, txType: 3, amount: 500000, description: 'Tarik', txDate: t, category: 'Tabungan', scope: 'bersama', walletName: 'Bank', goalId: 'g1', createdAt: 5, updatedAt: 5),
+      TxItem(id: '1', deviceId: 'dev1', person: 0, txType: 1, amount: 6000000, description: 'Gaji Ayah', txDate: t, category: 'Gaji', scope: 'bersama', createdAt: 1, updatedAt: 1),
+      TxItem(id: '2', deviceId: 'dev1', person: 1, txType: 1, amount: 4000000, description: 'Gaji Ibu', txDate: t, category: 'Gaji', scope: 'bersama', createdAt: 2, updatedAt: 2),
+      TxItem(id: '3', deviceId: 'dev1', person: 0, txType: -1, amount: 1000000, description: 'Belanja', txDate: t, category: 'Belanja', scope: 'bersama', createdAt: 3, updatedAt: 3),
+      TxItem(id: '4', deviceId: 'dev1', person: 0, txType: 2, amount: 2000000, description: 'Nabung', txDate: t, category: 'Tabungan', scope: 'bersama', goalId: 'g1', createdAt: 4, updatedAt: 4),
+      TxItem(id: '5', deviceId: 'dev1', person: 1, txType: 3, amount: 500000, description: 'Tarik', txDate: t, category: 'Tabungan', scope: 'bersama', goalId: 'g1', createdAt: 5, updatedAt: 5),
     ];
 
-    test('maintains wallet and asset accounting invariants', () {
-      final tot = FinanceEngine.computeTotals(rows, wallets: wallets, goals: goals);
-      final wSum = tot.walletBal.values.fold<int>(0, (a, b) => a + b);
-      expect(wSum, tot.sum);
+    test('maintains accounting invariants & auto monthly budget from income', () {
+      final tot = FinanceEngine.computeTotals(rows, goals: goals);
       expect(tot.saved, 1500000);
       expect(tot.totalAsset, tot.sum + tot.saved);
       expect(tot.goalSaved['g1'], 1500000);
+
+      final autoBudget = FinanceEngine.autoMonthlyBudget(
+        profile: profile,
+        rows: rows,
+        goals: goals,
+      );
+      expect(autoBudget, 10000000); // Total pemasukan tercatat bulan ini
+
+      final fallbackBudget = FinanceEngine.autoMonthlyBudget(
+        profile: profile,
+        rows: const [],
+        goals: goals,
+      );
+      expect(fallbackBudget, 12000000); // Fallback ke salary0 + salary1
     });
 
     test('simulates decision and generates family meeting report', () {
@@ -95,8 +101,7 @@ void main() {
         input: 'Kalau beli AC 3jt aman?',
         profile: profile,
         rows: rows,
-        recurring: const [],
-        wallets: wallets,
+        fixedExpenses: const [],
         goals: goals,
       );
       expect(sim, isNotNull);
@@ -104,9 +109,9 @@ void main() {
 
       final rep = FinanceEngine.buildFamilyMeeting(
         weekly: false,
+        profile: profile,
         rows: rows,
-        recurring: const [],
-        wallets: wallets,
+        fixedExpenses: const [],
         goals: goals,
       );
       expect(rep.current.inc, 10000000);

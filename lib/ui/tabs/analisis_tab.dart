@@ -17,20 +17,18 @@ class AnalisisTab extends StatelessWidget {
 
     final periodRows = store.reportMonth == 'all'
         ? store.rows
-        : store.rows.where((r) => r.txDate.startsWith(store.reportMonth)).toList();
-    final m = FinanceEngine.computeTotals(
-      periodRows,
-      wallets: store.walletNames,
-      goals: store.goals,
-    );
+        : store.rows
+            .where((r) => r.txDate.startsWith(store.reportMonth))
+            .toList();
+    final m = FinanceEngine.computeTotals(periodRows, goals: store.goals);
     final catEntries = m.byCat.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    final trendMonths = [-3, -2, -1, 0].map((d) => stepMonthYm(ymNow, d)).toList();
+    final trendMonths =
+        [-3, -2, -1, 0].map((d) => stepMonthYm(ymNow, d)).toList();
     final trendData = trendMonths.map((ym) {
       final t = FinanceEngine.computeTotals(
         store.rows.where((r) => r.txDate.startsWith(ym)).toList(),
-        wallets: store.walletNames,
         goals: store.goals,
       );
       return (ym: ym, inc: t.inc, exp: t.spent);
@@ -103,61 +101,33 @@ class AnalisisTab extends StatelessWidget {
                 dark ? GoRichColors.gold : const Color(0xFF6B4B00),
               ),
               const SizedBox(height: 10),
-              _EvalTile('🎯 Pencapaian target bersama',
-                  mt.goalSummaries.join(' · ')),
+              _EvalTile(
+                  '🎯 Pencapaian Goals bersama', mt.goalSummaries.join(' · ')),
               _EvalTile('📈 Pengeluaran yang meningkat', mt.riseText),
-              _EvalTile('🗓️ Tagihan periode berikutnya', mt.billText),
+              _EvalTile('🗓️ Pengeluaran tetap periode berikut', mt.billText),
               _EvalTile('💡 Potensi penghematan & kebocoran', mt.savePotText),
               _EvalTile('📐 Usulan anggaran selanjutnya', mt.budgetText),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        final text = 'Rapat Keuangan Keluarga (${mt.label})\n'
-                            '• Pendapatan: ${rp(mt.current.inc)}\n'
-                            '• Pengeluaran: ${rp(mt.current.spent)}\n'
-                            '• Tabungan: ${rp(mt.current.saved)} (${mt.savePct.toStringAsFixed(2).replaceAll('.', ',')}%)\n'
-                            '• Sisa dana: ${rp(mt.current.netCash)}\n\n'
-                            'Evaluasi:\n'
-                            '- Target: ${mt.goalSummaries.join(' | ')}\n'
-                            '- Peningkatan: ${mt.riseText}\n'
-                            '- Tagihan berikut: ${mt.billText}\n'
-                            '- Penghematan: ${mt.savePotText}\n'
-                            '- Usulan anggaran: ${mt.budgetText}';
-                        Share.share(text);
-                      },
-                      child: const Text('Bagikan rapat'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () async {
-                        if (mt.suggestedAgreement != null) {
-                          await store.addAgreement(mt.suggestedAgreement!);
-                          store.setTab(3);
-                        } else {
-                          await store.updateBudget(
-                              mt.suggestedBudget, store.profile.budgetScope);
-                        }
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(mt.suggestedAgreement != null
-                                  ? 'Ditambahkan ke Kesepakatan di tab Impian'
-                                  : 'Usulan anggaran diterapkan'),
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(mt.suggestedAgreement != null
-                          ? '+ Kesepakatan'
-                          : 'Pakai budget'),
-                    ),
-                  ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    final text = 'Rapat Keuangan Keluarga (${mt.label})\n'
+                        '• Pendapatan: ${rp(mt.current.inc)}\n'
+                        '• Pengeluaran: ${rp(mt.current.spent)}\n'
+                        '• Tabungan: ${rp(mt.current.saved)} (${mt.savePct.toStringAsFixed(2).replaceAll('.', ',')}%)\n'
+                        '• Sisa dana: ${rp(mt.current.netCash)}\n\n'
+                        'Evaluasi:\n'
+                        '- Goals: ${mt.goalSummaries.join(' | ')}\n'
+                        '- Peningkatan: ${mt.riseText}\n'
+                        '- Pengeluaran tetap: ${mt.billText}\n'
+                        '- Penghematan: ${mt.savePotText}\n'
+                        '- Usulan anggaran: ${mt.budgetText}';
+                    Share.share(text);
+                  },
+                  icon: const Icon(Icons.share, size: 17),
+                  label: const Text('Bagikan bahan rapat'),
+                ),
               ),
             ],
           ),
@@ -220,7 +190,9 @@ class AnalisisTab extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
-                        width: 10, height: 10, color: GoRichColors.emeraldBright),
+                        width: 10,
+                        height: 10,
+                        color: GoRichColors.emeraldBright),
                     const SizedBox(width: 4),
                     const Text('Pemasukan', style: TextStyle(fontSize: 12)),
                     const SizedBox(width: 14),
@@ -320,8 +292,7 @@ class AnalisisTab extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             'Evaluasi difokuskan pada tujuan dan kategori pengeluaran agar diskusi keluarga tetap nyaman tanpa saling menyalahkan.',
-            style:
-                TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+            style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
           ),
         ],
       ],

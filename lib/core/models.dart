@@ -5,9 +5,10 @@ class FamilyProfile {
   final int role; // 0 = Ayah, 1 = Ibu
   final String name0;
   final String name1;
-  final int payday;
-  final int budget;
-  final String budgetScope; // 'all' | 'bersama'
+  final int payday0; // Tgl gajian Ayah
+  final int payday1; // Tgl gajian Ibu
+  final int salary0; // Nominal gaji Ayah
+  final int salary1; // Nominal gaji Ibu
   final bool darkMode;
   final bool autoSync;
   final int lastSyncAt;
@@ -20,9 +21,10 @@ class FamilyProfile {
     required this.role,
     required this.name0,
     required this.name1,
-    required this.payday,
-    required this.budget,
-    required this.budgetScope,
+    required this.payday0,
+    required this.payday1,
+    required this.salary0,
+    required this.salary1,
     required this.darkMode,
     required this.autoSync,
     required this.lastSyncAt,
@@ -30,6 +32,7 @@ class FamilyProfile {
   });
 
   String nameOf(int p) => p == 1 ? name1 : name0;
+  int get totalSalary => salary0 + salary1;
 
   FamilyProfile copyWith({
     String? roomId,
@@ -38,9 +41,10 @@ class FamilyProfile {
     int? role,
     String? name0,
     String? name1,
-    int? payday,
-    int? budget,
-    String? budgetScope,
+    int? payday0,
+    int? payday1,
+    int? salary0,
+    int? salary1,
     bool? darkMode,
     bool? autoSync,
     int? lastSyncAt,
@@ -53,9 +57,10 @@ class FamilyProfile {
         role: role ?? this.role,
         name0: name0 ?? this.name0,
         name1: name1 ?? this.name1,
-        payday: payday ?? this.payday,
-        budget: budget ?? this.budget,
-        budgetScope: budgetScope ?? this.budgetScope,
+        payday0: payday0 ?? this.payday0,
+        payday1: payday1 ?? this.payday1,
+        salary0: salary0 ?? this.salary0,
+        salary1: salary1 ?? this.salary1,
         darkMode: darkMode ?? this.darkMode,
         autoSync: autoSync ?? this.autoSync,
         lastSyncAt: lastSyncAt ?? this.lastSyncAt,
@@ -70,9 +75,12 @@ class FamilyProfile {
         'role': role,
         'name_0': name0,
         'name_1': name1,
-        'payday': payday,
-        'budget': budget,
-        'budget_scope': budgetScope,
+        'payday': payday0,
+        'payday_1': payday1,
+        'salary_0': salary0,
+        'salary_1': salary1,
+        'budget': totalSalary,
+        'budget_scope': 'all',
         'dark_mode': darkMode ? 1 : 0,
         'auto_sync': autoSync ? 1 : 0,
         'last_sync_at': lastSyncAt,
@@ -86,41 +94,14 @@ class FamilyProfile {
         role: (m['role'] as int?) ?? 0,
         name0: (m['name_0'] as String?) ?? 'Ayah',
         name1: (m['name_1'] as String?) ?? 'Ibu',
-        payday: (m['payday'] as int?) ?? 25,
-        budget: (m['budget'] as int?) ?? 5500000,
-        budgetScope: (m['budget_scope'] as String?) ?? 'all',
+        payday0: (m['payday'] as int?) ?? 25,
+        payday1: (m['payday_1'] as int?) ?? 25,
+        salary0: (m['salary_0'] as int?) ?? 6500000,
+        salary1: (m['salary_1'] as int?) ?? 5500000,
         darkMode: ((m['dark_mode'] as int?) ?? 0) == 1,
         autoSync: ((m['auto_sync'] as int?) ?? 0) == 1,
         lastSyncAt: (m['last_sync_at'] as int?) ?? 0,
         updatedAt: (m['updated_at'] as int?) ?? 0,
-      );
-}
-
-class WalletItem {
-  final String id;
-  final String name;
-  final int updatedAt;
-  final int? deletedAt;
-
-  const WalletItem({
-    required this.id,
-    required this.name,
-    required this.updatedAt,
-    this.deletedAt,
-  });
-
-  Map<String, Object?> toMap() => {
-        'id': id,
-        'name': name,
-        'updated_at': updatedAt,
-        'deleted_at': deletedAt,
-      };
-
-  static WalletItem fromMap(Map<String, Object?> m) => WalletItem(
-        id: m['id'] as String,
-        name: m['name'] as String,
-        updatedAt: (m['updated_at'] as int?) ?? 0,
-        deletedAt: m['deleted_at'] as int?,
       );
 }
 
@@ -176,69 +157,24 @@ class GoalItem {
       );
 }
 
-class AgreementItem {
-  final String id;
-  final String text;
-  final bool isDone;
-  final int updatedAt;
-  final int? deletedAt;
-
-  const AgreementItem({
-    required this.id,
-    required this.text,
-    required this.isDone,
-    required this.updatedAt,
-    this.deletedAt,
-  });
-
-  AgreementItem copyWith({bool? isDone, int? updatedAt, int? deletedAt}) =>
-      AgreementItem(
-        id: id,
-        text: text,
-        isDone: isDone ?? this.isDone,
-        updatedAt: updatedAt ?? this.updatedAt,
-        deletedAt: deletedAt ?? this.deletedAt,
-      );
-
-  Map<String, Object?> toMap() => {
-        'id': id,
-        'text': text,
-        'is_done': isDone ? 1 : 0,
-        'updated_at': updatedAt,
-        'deleted_at': deletedAt,
-      };
-
-  static AgreementItem fromMap(Map<String, Object?> m) => AgreementItem(
-        id: m['id'] as String,
-        text: m['text'] as String,
-        isDone: ((m['is_done'] as int?) ?? 0) == 1,
-        updatedAt: (m['updated_at'] as int?) ?? 0,
-        deletedAt: m['deleted_at'] as int?,
-      );
-}
-
-class RecurringRule {
+class FixedExpenseRule {
   final String id;
   final int person;
-  final int txType; // -1 expense, 1 income
   final int amount;
   final String description;
   final String category;
   final String scope;
-  final String walletName;
   final int dayOfMonth;
   final int updatedAt;
   final int? deletedAt;
 
-  const RecurringRule({
+  const FixedExpenseRule({
     required this.id,
     required this.person,
-    required this.txType,
     required this.amount,
     required this.description,
     required this.category,
     required this.scope,
-    required this.walletName,
     required this.dayOfMonth,
     required this.updatedAt,
     this.deletedAt,
@@ -247,26 +183,24 @@ class RecurringRule {
   Map<String, Object?> toMap() => {
         'id': id,
         'person': person,
-        'tx_type': txType,
+        'tx_type': -1,
         'amount': amount,
         'description': description,
         'category': category,
         'scope': scope,
-        'wallet_name': walletName,
+        'wallet_name': 'Kas',
         'day_of_month': dayOfMonth,
         'updated_at': updatedAt,
         'deleted_at': deletedAt,
       };
 
-  static RecurringRule fromMap(Map<String, Object?> m) => RecurringRule(
+  static FixedExpenseRule fromMap(Map<String, Object?> m) => FixedExpenseRule(
         id: m['id'] as String,
         person: (m['person'] as int?) ?? 0,
-        txType: (m['tx_type'] as int?) ?? -1,
         amount: (m['amount'] as int?) ?? 0,
         description: (m['description'] as String?) ?? '',
-        category: (m['category'] as String?) ?? 'Lainnya',
+        category: (m['category'] as String?) ?? 'Tagihan',
         scope: (m['scope'] as String?) ?? 'bersama',
-        walletName: (m['wallet_name'] as String?) ?? 'Bank',
         dayOfMonth: (m['day_of_month'] as int?) ?? 1,
         updatedAt: (m['updated_at'] as int?) ?? 0,
         deletedAt: m['deleted_at'] as int?,
@@ -277,19 +211,18 @@ class TxItem {
   final String id;
   final String deviceId;
   final int person; // 0 = Ayah, 1 = Ibu
-  final int txType; // -1 Keluar, 1 Masuk, 0 Transfer, 2 Nabung, 3 Tarik
+  final int txType; // -1 Keluar, 1 Masuk, 0 Transfer, 2 Tabungan, 3 Tarik
   final int amount;
   final String description;
   final String txDate; // YYYY-MM-DD
   final String category;
   final String scope; // 'bersama' | 'pribadi'
-  final String walletName;
   final String? goalId;
   final String? recId;
   final int createdAt;
   final int updatedAt;
   final int? deletedAt;
-  final int? syncedAt; // null => menunggu sinkronisasi
+  final int? syncedAt;
 
   const TxItem({
     required this.id,
@@ -301,7 +234,6 @@ class TxItem {
     required this.txDate,
     required this.category,
     required this.scope,
-    required this.walletName,
     this.goalId,
     this.recId,
     required this.createdAt,
@@ -320,7 +252,6 @@ class TxItem {
     String? txDate,
     String? category,
     String? scope,
-    String? walletName,
     String? goalId,
     int? updatedAt,
     int? deletedAt,
@@ -337,7 +268,6 @@ class TxItem {
         txDate: txDate ?? this.txDate,
         category: category ?? this.category,
         scope: scope ?? this.scope,
-        walletName: walletName ?? this.walletName,
         goalId: goalId ?? this.goalId,
         recId: recId,
         createdAt: createdAt,
@@ -356,7 +286,7 @@ class TxItem {
         'tx_date': txDate,
         'category': category,
         'scope': scope,
-        'wallet_name': walletName,
+        'wallet_name': 'Kas',
         'goal_id': goalId,
         'rec_id': recId,
         'created_at': createdAt,
@@ -375,7 +305,6 @@ class TxItem {
         txDate: (m['tx_date'] as String?) ?? '',
         category: (m['category'] as String?) ?? 'Lainnya',
         scope: (m['scope'] as String?) ?? 'bersama',
-        walletName: (m['wallet_name'] as String?) ?? 'Bank',
         goalId: m['goal_id'] as String?,
         recId: m['rec_id'] as String?,
         createdAt: (m['created_at'] as int?) ?? 0,
