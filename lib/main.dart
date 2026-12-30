@@ -156,9 +156,11 @@ class _HomeShell extends StatelessWidget {
                     : (dark ? const Color(0xFF113026) : const Color(0xFFEAF7F1)),
                 border: Border(
                   top: BorderSide(
-                      color: Theme.of(context).dividerColor.withOpacity(0.25)),
+                      color:
+                          Theme.of(context).dividerColor.withValues(alpha: 0.25)),
                   bottom: BorderSide(
-                      color: Theme.of(context).dividerColor.withOpacity(0.25)),
+                      color:
+                          Theme.of(context).dividerColor.withValues(alpha: 0.25)),
                 ),
               ),
               child: Row(
