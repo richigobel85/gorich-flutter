@@ -3,7 +3,6 @@ import '../../app/store.dart';
 import '../../app/theme.dart';
 import '../../core/analytics/finance_engine.dart';
 import '../../core/formatters.dart';
-import '../../core/models.dart';
 import '../tx_widgets.dart';
 
 class BerandaTab extends StatelessWidget {
@@ -32,23 +31,6 @@ class BerandaTab extends StatelessWidget {
         autoBudget > 0 ? ((budgetUsed / autoBudget) * 100).round() : 0;
     final pendingFixed =
         FinanceEngine.pendingFixedThisMonth(store.fixedExpenses, store.rows);
-
-    final filtered = store.rows.reversed.where((r) {
-      if (store.searchQuery.isNotEmpty) {
-        final hay =
-            '${r.description} ${r.category} ${store.profile.nameOf(r.person)}'
-                .toLowerCase();
-        if (!hay.contains(store.searchQuery.toLowerCase())) return false;
-      }
-      if (store.filterType != 'all' && '${r.txType}' != store.filterType) {
-        return false;
-      }
-      if (store.filterScope != 'all' &&
-          (r.txType != -1 || r.scope != store.filterScope)) {
-        return false;
-      }
-      return true;
-    }).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
@@ -191,7 +173,7 @@ class BerandaTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
-        // 3. Tombol Besar: Catat Pengeluaran & Tambah Pemasukan (Ayah/Ibu)
+        // 3. Tombol Besar: Pengeluaran & Pemasukan (Ayah/Ibu)
         Row(
           children: [
             Expanded(
@@ -266,8 +248,7 @@ class BerandaTab extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                          'Terpakai ${rp(budgetUsed)} / ${rp(autoBudget)}',
+                      Text('Terpakai ${rp(budgetUsed)} / ${rp(autoBudget)}',
                           style: TextStyle(
                               fontSize: 12, color: Theme.of(context).hintColor)),
                       Text(
@@ -320,114 +301,24 @@ class BerandaTab extends StatelessWidget {
           ),
         ],
 
-        // 6. Pencarian & Filter Riwayat
-        const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Riwayat (${filtered.length})',
+        // 6. Shortcut ringkas ke Chat (tempat semua riwayat berada)
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.chat_bubble_outline,
+                color: GoRichColors.emeraldBright),
+            title: Text('Lihat ${store.rows.length} riwayat di Chat',
                 style:
-                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            if (store.searchQuery.isNotEmpty ||
-                store.filterType != 'all' ||
-                store.filterScope != 'all')
-              TextButton(
-                onPressed: store.resetFilter,
-                child: const Text('Reset filter'),
-              ),
-          ],
-        ),
-        TextField(
-          decoration: const InputDecoration(
-            hintText: 'Cari keterangan, kategori…',
-            prefixIcon: Icon(Icons.search, size: 19),
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            subtitle: const Text(
+                'Catat transaksi, edit, hapus, & simulasi keputusan',
+                style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => store.setTab(2),
           ),
-          onChanged: (v) => store.updateFilter(q: v),
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                value: store.filterType,
-                isExpanded: true,
-                items: const [
-                  DropdownMenuItem(value: 'all', child: Text('Semua jenis')),
-                  DropdownMenuItem(value: '-1', child: Text('Pengeluaran')),
-                  DropdownMenuItem(value: '1', child: Text('Pemasukan')),
-                  DropdownMenuItem(value: '0', child: Text('Transfer')),
-                  DropdownMenuItem(value: '2', child: Text('Tabungan')),
-                  DropdownMenuItem(value: '3', child: Text('Tarik')),
-                ],
-                onChanged: (v) => store.updateFilter(t: v ?? 'all'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                value: store.filterScope,
-                isExpanded: true,
-                items: const [
-                  DropdownMenuItem(
-                      value: 'all', child: Text('Bersama & Pribadi')),
-                  DropdownMenuItem(value: 'bersama', child: Text('Bersama')),
-                  DropdownMenuItem(value: 'pribadi', child: Text('Pribadi')),
-                ],
-                onChanged: (v) => store.updateFilter(scope: v ?? 'all'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-
-        if (filtered.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  store.rows.isEmpty
-                      ? 'Belum ada catatan transaksi.'
-                      : 'Tidak ada transaksi yang cocok dengan filter.',
-                  style: TextStyle(color: Theme.of(context).hintColor),
-                ),
-              ),
-            ),
-          )
-        else
-          ...filtered.take(40).map(
-                (r) => TxCard(
-                  tx: r,
-                  store: store,
-                  onEdit: () =>
-                      showTxEditorDialog(context, store, existing: r),
-                  onDelete: () => _confirmDelete(context, r),
-                ),
-              ),
       ],
     );
-  }
-
-  Future<void> _confirmDelete(BuildContext context, TxItem r) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus catatan?'),
-        content: Text('Hapus "${r.description}" (${rp(r.amount)})?'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-                backgroundColor: GoRichColors.negLight),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await store.deleteTransaction(r.id);
   }
 }
 

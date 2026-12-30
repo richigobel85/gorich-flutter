@@ -40,12 +40,21 @@ jobs:
           import pathlib, re
           from PIL import Image
 
-          # 1. Update AndroidManifest.xml (app label + INTERNET permission for local Wi-Fi sync)
+          # 1. Update AndroidManifest.xml (app label + local Wi-Fi/Hotspot sync permissions + cleartext HTTP for LAN)
           manifest_path = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           txt = manifest_path.read_text(encoding='utf-8')
           txt = re.sub(r'android:label="[^"]+"', 'android:label="GoRich"', txt)
-          if 'android.permission.INTERNET' not in txt:
-              txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          perms = [
+              'android.permission.INTERNET',
+              'android.permission.ACCESS_NETWORK_STATE',
+              'android.permission.ACCESS_WIFI_STATE',
+              'android.permission.CHANGE_WIFI_MULTICAST_STATE',
+          ]
+          for p in perms:
+              if p not in txt:
+                  txt = txt.replace('<application', f'<uses-permission android:name="{p}"/>\n    <application', 1)
+          if 'android:usesCleartextTraffic' not in txt:
+              txt = txt.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
           manifest_path.write_text(txt, encoding='utf-8')
 
           # 2. Generate mipmap launcher icons from assets/icon-512.png
@@ -87,18 +96,13 @@ jobs:
           name: GoRich-APK
           path: GoRich.apk
 
-      - name: Publish Release v1.1.0 with GoRich.apk
+      - name: Publish Release v1.2.0 with GoRich.apk
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: GoRich v1.1.0 (Optimalisasi UX & Gaji Ayah/Ibu)
+          tag_name: v1.2.0
+          name: GoRich v1.2.0 (Fix Sinkronisasi 2 HP & Beranda Ringkas)
           body: |
-            Update **GoRich · Catat bersama v1.1.0** (Flutter + SQLite):
-            - Mode gelap/terang tunggal di bar atas
-            - Tanggal & nominal gajian terpisah untuk Ayah dan Ibu
-            - Anggaran bulanan otomatis dari total pemasukan
-            - Pemasukan bisa langsung ditambah oleh Ayah & Ibu
-            - Pengeluaran Tetap (menggantikan Transaksi Rutin), tanpa Dompet/Tunai/Bank/E-Wallet
-            - Tab **Goals** lebih fokus (tanpa Kesepakatan & Riwayat Mutasi Tabungan)
-            - Pengaturan 1 tombol Simpan & kartu Keamanan/Backup lebih ringkas
+            Update **GoRich · Catat bersama v1.2.0** (Flutter + SQLite):
+            - **Perbaikan Sinkronisasi 2 HP:** fitur **Gabung Ruang Pasangan** pakai Kode Gabung (`GR-XXXXXX-PIN`), sinkronisasi Wi-Fi/Hotspot **otomatis tanpa ketik IP** (UDP discovery + cleartext LAN Android), serta kirim/gabung paket `.gorichsync` via WhatsApp dengan kunci ruang yang sama.
+            - **Beranda lebih bersih:** daftar riwayat yang duplikat dengan Chat dihapus (diganti shortcut ringkas ke tab Chat).
           files: GoRich.apk

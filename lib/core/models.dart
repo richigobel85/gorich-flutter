@@ -1,6 +1,6 @@
 class FamilyProfile {
   final String roomId;
-  final String roomKey;
+  final String roomPin;
   final String deviceId;
   final int role; // 0 = Ayah, 1 = Ibu
   final String name0;
@@ -16,7 +16,7 @@ class FamilyProfile {
 
   const FamilyProfile({
     required this.roomId,
-    required this.roomKey,
+    required this.roomPin,
     required this.deviceId,
     required this.role,
     required this.name0,
@@ -34,9 +34,15 @@ class FamilyProfile {
   String nameOf(int p) => p == 1 ? name1 : name0;
   int get totalSalary => salary0 + salary1;
 
+  /// Kunci sinkronisasi deterministik: identik di 2 HP selama Kode Ruang & PIN sama.
+  String get syncSecret => '${roomId.trim().toUpperCase()}:${roomPin.trim()}';
+
+  /// Kode gabung 1 baris yang mudah dibagikan ke WA (contoh: GR-482910-4829)
+  String get joinCode => '${roomId.trim().toUpperCase()}-${roomPin.trim()}';
+
   FamilyProfile copyWith({
     String? roomId,
-    String? roomKey,
+    String? roomPin,
     String? deviceId,
     int? role,
     String? name0,
@@ -52,7 +58,7 @@ class FamilyProfile {
   }) =>
       FamilyProfile(
         roomId: roomId ?? this.roomId,
-        roomKey: roomKey ?? this.roomKey,
+        roomPin: roomPin ?? this.roomPin,
         deviceId: deviceId ?? this.deviceId,
         role: role ?? this.role,
         name0: name0 ?? this.name0,
@@ -70,7 +76,8 @@ class FamilyProfile {
   Map<String, Object?> toMap() => {
         'id': 1,
         'room_id': roomId,
-        'room_key': roomKey,
+        'room_key': syncSecret,
+        'room_pin': roomPin,
         'device_id': deviceId,
         'role': role,
         'name_0': name0,
@@ -88,9 +95,9 @@ class FamilyProfile {
       };
 
   static FamilyProfile fromMap(Map<String, Object?> m) => FamilyProfile(
-        roomId: m['room_id'] as String,
-        roomKey: m['room_key'] as String,
-        deviceId: m['device_id'] as String,
+        roomId: (m['room_id'] as String?) ?? 'GR-100001',
+        roomPin: (m['room_pin'] as String?) ?? '1234',
+        deviceId: (m['device_id'] as String?) ?? 'dev1',
         role: (m['role'] as int?) ?? 0,
         name0: (m['name_0'] as String?) ?? 'Ayah',
         name1: (m['name_1'] as String?) ?? 'Ibu',

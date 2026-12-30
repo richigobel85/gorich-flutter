@@ -1,8 +1,8 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
-import '../crypto/vault_crypto.dart';
 import '../formatters.dart';
 import '../models.dart';
 
@@ -16,7 +16,7 @@ class AppDb {
     final dbPath = p.join(dir, 'gorich_v1.db');
     _db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (database, version) async {
         await _createSchema(database);
         await _seedDemo(database);
@@ -31,6 +31,10 @@ class AppDb {
               'ALTER TABLE family_profile ADD COLUMN salary_1 INTEGER NOT NULL DEFAULT 5500000');
           await database.delete('recurring_rules', where: 'tx_type = 1');
         }
+        if (oldVersion < 3) {
+          await database.execute(
+              "ALTER TABLE family_profile ADD COLUMN room_pin TEXT NOT NULL DEFAULT '1234'");
+        }
       },
     );
     return _db!;
@@ -42,6 +46,7 @@ class AppDb {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         room_id TEXT NOT NULL,
         room_key TEXT NOT NULL,
+        room_pin TEXT NOT NULL DEFAULT '1234',
         device_id TEXT NOT NULL,
         role INTEGER NOT NULL DEFAULT 0,
         name_0 TEXT NOT NULL DEFAULT 'Ayah',
@@ -123,14 +128,15 @@ class AppDb {
     final now = DateTime.now().millisecondsSinceEpoch;
     final lastSync = now - 2 * 3600 * 1000;
     final devId = _uuid.v4().substring(0, 8);
-    final roomId = 'GR-${_uuid.v4().substring(0, 6).toUpperCase()}';
-    final roomKey = VaultCrypto.generateRoomKey();
+    final rng = Random.secure();
+    final roomId = 'GR-${(100000 + rng.nextInt(900000))}';
+    final roomPin = '${1000 + rng.nextInt(9000)}';
 
     await d.insert(
       'family_profile',
       FamilyProfile(
         roomId: roomId,
-        roomKey: roomKey,
+        roomPin: roomPin,
         deviceId: devId,
         role: 0,
         name0: 'Ayah',
@@ -369,7 +375,7 @@ class AppDb {
 
     return jsonEncode({
       'app': 'GoRich-Flutter',
-      'version': 2,
+      'version': 3,
       'roomId': prof.roomId,
       'deviceId': prof.deviceId,
       'exportedAt': DateTime.now().millisecondsSinceEpoch,
@@ -380,6 +386,7 @@ class AppDb {
         'payday1': prof.payday1,
         'salary0': prof.salary0,
         'salary1': prof.salary1,
+        'updatedAt': prof.updatedAt,
       },
       'goals': goals.map((e) => e.toMap()).toList(),
       'recurring': fixed.map((e) => e.toMap()).toList(),
@@ -387,11 +394,52 @@ class AppDb {
     });
   }
 
+  Future<void> joinPartnerRoom({
+    required String roomId,
+    required String roomPin,
+    required int role,
+    required bool clearLocalData,
+  }) async {
+    final d = await db;
+    final cur = await getProfile();
+    if (clearLocalData) {
+      await d.delete('transactions');
+      await d.delete('chat_notes');
+      await d.delete('goals');
+      await d.delete('recurring_rules');
+    }
+    final updated = cur.copyWith(
+      roomId: roomId.trim().toUpperCase(),
+      roomPin: roomPin.trim(),
+      role: role,
+      updatedAt: 0, // so partner's profile prefs win on first sync
+    );
+    await saveProfile(updated);
+  }
+
   Future<int> mergeIncomingJson(String rawJson) async {
     final d = await db;
     final data = jsonDecode(rawJson) as Map<String, dynamic>;
     final now = DateTime.now().millisecondsSinceEpoch;
     var merged = 0;
+
+    // Merge profile metadata if incoming is newer
+    final incProf = data['profile'] as Map<String, dynamic>?;
+    if (incProf != null) {
+      final cur = await getProfile();
+      final incUpd = (incProf['updatedAt'] as int?) ?? 0;
+      if (incUpd > cur.updatedAt) {
+        await saveProfile(cur.copyWith(
+          name0: (incProf['name0'] as String?) ?? cur.name0,
+          name1: (incProf['name1'] as String?) ?? cur.name1,
+          payday0: (incProf['payday0'] as int?) ?? cur.payday0,
+          payday1: (incProf['payday1'] as int?) ?? cur.payday1,
+          salary0: (incProf['salary0'] as int?) ?? cur.salary0,
+          salary1: (incProf['salary1'] as int?) ?? cur.salary1,
+          updatedAt: incUpd,
+        ));
+      }
+    }
 
     Future<void> mergeTable(String table, List<dynamic>? list,
         {bool isTx = false}) async {

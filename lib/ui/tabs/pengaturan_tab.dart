@@ -5,6 +5,7 @@ import '../../app/store.dart';
 import '../../app/theme.dart';
 import '../../core/formatters.dart';
 import '../../core/models.dart';
+import '../sync_sheet.dart';
 
 class PengaturanTab extends StatefulWidget {
   final GoRichStore store;
@@ -380,7 +381,7 @@ class _PengaturanTabState extends State<PengaturanTab> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: QrImageView(
-                    data: 'gorich://${p.roomId}',
+                    data: p.joinCode,
                     size: 72,
                   ),
                 ),
@@ -389,24 +390,37 @@ class _PengaturanTabState extends State<PengaturanTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Ruang ${p.roomId}',
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              color: Theme.of(context).hintColor)),
+                      Text('Kode Gabung: ${p.joinCode}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'monospace')),
                       Text(
                         store.pendingCount > 0
                             ? '🟡 ${store.pendingCount} catatan lokal baru'
                             : '🟢 Tersinkron ${fmtTimeHm(p.lastSyncAt)}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
+                        style: TextStyle(
+                            fontSize: 12, color: Theme.of(context).hintColor),
                       ),
                       const SizedBox(height: 6),
-                      OutlinedButton(
-                        onPressed: widget.onOpenSync,
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        child: const Text('Buka menu sinkronisasi'),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          OutlinedButton(
+                            onPressed: widget.onOpenSync,
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            child: const Text('Sinkronkan'),
+                          ),
+                          OutlinedButton(
+                            onPressed: () => showJoinRoomDialog(context, store),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            child: const Text('Gabung'),
+                          ),
+                        ],
                       ),
                     ],
                   ),

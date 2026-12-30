@@ -24,10 +24,6 @@ class GoRichStore extends ChangeNotifier {
   bool weeklyMeeting = false;
   String reportMonth = todayIso().substring(0, 7);
 
-  String searchQuery = '';
-  String filterType = 'all';
-  String filterScope = 'all';
-
   late FamilyProfile profile;
   List<GoalItem> goals = [];
   List<FixedExpenseRule> fixedExpenses = [];
@@ -106,20 +102,6 @@ class GoRichStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateFilter({String? q, String? t, String? scope}) {
-    if (q != null) searchQuery = q;
-    if (t != null) filterType = t;
-    if (scope != null) filterScope = scope;
-    notifyListeners();
-  }
-
-  void resetFilter() {
-    searchQuery = '';
-    filterType = 'all';
-    filterScope = 'all';
-    notifyListeners();
-  }
-
   Future<void> toggleDarkMode() async {
     profile = profile.copyWith(
       darkMode: !profile.darkMode,
@@ -152,6 +134,37 @@ class GoRichStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Parses either "GR-482910-4829" or separate roomId + pin and joins partner's room.
+  Future<String?> joinPartnerRoom({
+    required String rawCode,
+    required int role,
+    required bool clearLocalData,
+  }) async {
+    final cleaned = rawCode.trim().toUpperCase().replaceAll(' ', '');
+    // Accept formats: "GR-482910-4829" or "GR482910-4829" or "GR-482910:4829"
+    final m = RegExp(r'^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,8})$')
+        .firstMatch(cleaned);
+    if (m == null) {
+      return 'Format kode tidak valid. Contoh: GR-482910-4829';
+    }
+    var roomId = m.group(1)!;
+    if (!roomId.startsWith('GR-')) roomId = 'GR-${roomId.substring(2)}';
+    final pin = m.group(2)!;
+
+    await lanSync.stopHost();
+    lanHostInfo = null;
+    await db.joinPartnerRoom(
+      roomId: roomId,
+      roomPin: pin,
+      role: role,
+      clearLocalData: clearLocalData,
+    );
+    await reload();
+    activePerson = role;
+    notifyListeners();
+    return null;
+  }
+
   Future<void> saveTransaction(TxItem tx) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final toSave = tx.copyWith(
@@ -175,7 +188,7 @@ class GoRichStore extends ChangeNotifier {
   Future<int> markSyncedNow() async {
     syncingNow = true;
     notifyListeners();
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     final count = await db.markAllSynced();
     syncingNow = false;
     await reload();
@@ -287,6 +300,8 @@ class GoRichStore extends ChangeNotifier {
     await reload();
   }
 
+  // ---- Zero-Server 2-Phone Sync ----
+
   Future<({String ip, int port})> toggleLanHost() async {
     if (lanSync.isHosting) {
       await lanSync.stopHost();
@@ -294,17 +309,50 @@ class GoRichStore extends ChangeNotifier {
       notifyListeners();
       return (ip: '', port: 0);
     }
-    final info = await lanSync.startHost(db, profile.roomKey);
+    final info = await lanSync.startHost(
+      db,
+      roomId: profile.roomId,
+      deviceId: profile.deviceId,
+      syncSecret: profile.syncSecret,
+      onSynced: (_) => reload(),
+    );
     lanHostInfo = info;
     notifyListeners();
     return info;
+  }
+
+  Future<int> autoDiscoverAndSyncLan() async {
+    syncingNow = true;
+    notifyListeners();
+    try {
+      final peer = await lanSync.discoverPeer(
+        roomId: profile.roomId,
+        myDeviceId: profile.deviceId,
+      );
+      if (peer == null) {
+        throw Exception(
+            'HP pasangan tidak terdeteksi otomatis. Pastikan HP pasangan sudah klik "Tunggu Koneksi (Wi-Fi)" di Wi-Fi/Hotspot yang sama, atau masukkan IP & Port manual di bawah.');
+      }
+      final merged = await lanSync.syncWithPeer(
+        db,
+        peer.ip,
+        peer.port,
+        profile.syncSecret,
+      );
+      await reload();
+      return merged;
+    } finally {
+      syncingNow = false;
+      notifyListeners();
+    }
   }
 
   Future<int> syncOverLan(String ip, int port) async {
     syncingNow = true;
     notifyListeners();
     try {
-      final merged = await lanSync.syncWithPeer(db, ip, port, profile.roomKey);
+      final merged =
+          await lanSync.syncWithPeer(db, ip, port, profile.syncSecret);
       await reload();
       return merged;
     } finally {
@@ -315,13 +363,14 @@ class GoRichStore extends ChangeNotifier {
 
   Future<void> shareEncryptedDeltaFile() async {
     final json = await db.exportSnapshotJson(deltaOnly: false);
-    final enc = await VaultCrypto.encryptWithPassword(json, profile.roomKey);
+    final enc = await VaultCrypto.encryptWithPassword(json, profile.syncSecret);
     final dir = await getTemporaryDirectory();
     final f = File('${dir.path}/gorich-sync-${todayIso()}.gorichsync');
     await f.writeAsString(enc);
     await Share.shareXFiles(
       [XFile(f.path)],
-      text: 'Paket sinkronisasi terenkripsi GoRich (Ruang ${profile.roomId})',
+      text:
+          'Paket sinkronisasi GoRich (Ruang ${profile.roomId}). Buka GoRich → Sinkronkan → Gabung Paket.',
     );
   }
 
@@ -329,7 +378,8 @@ class GoRichStore extends ChangeNotifier {
     final picked = await FilePicker.platform.pickFiles(type: FileType.any);
     if (picked == null || picked.files.single.path == null) return null;
     final content = await File(picked.files.single.path!).readAsString();
-    final plain = await VaultCrypto.decryptWithPassword(content, profile.roomKey);
+    final plain =
+        await VaultCrypto.decryptWithPassword(content, profile.syncSecret);
     final merged = await db.mergeIncomingJson(plain);
     await reload();
     return merged;

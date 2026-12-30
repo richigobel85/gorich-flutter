@@ -50,8 +50,8 @@ void main() {
 
   group('FinanceEngine', () {
     final profile = FamilyProfile(
-      roomId: 'GR-TEST',
-      roomKey: 'test-key',
+      roomId: 'GR-482910',
+      roomPin: '4829',
       deviceId: 'dev1',
       role: 0,
       name0: 'Ayah',
@@ -120,11 +120,34 @@ void main() {
     });
   });
 
-  group('VaultCrypto', () {
-    test('AES-256-GCM encrypts and decrypts cleanly', () async {
+  group('VaultCrypto & 2-Phone Pairing', () {
+    test('AES-256-GCM encrypts and decrypts cleanly across 2 paired phones',
+        () async {
+      final phoneA = FamilyProfile(
+        roomId: 'GR-482910',
+        roomPin: '4829',
+        deviceId: 'devA',
+        role: 0,
+        name0: 'Ayah',
+        name1: 'Ibu',
+        payday0: 25,
+        payday1: 28,
+        salary0: 6500000,
+        salary1: 5500000,
+        darkMode: false,
+        autoSync: false,
+        lastSyncAt: 0,
+        updatedAt: 0,
+      );
+      final phoneB = phoneA.copyWith(deviceId: 'devB', role: 1);
+      expect(phoneA.joinCode, 'GR-482910-4829');
+      expect(phoneA.syncSecret, phoneB.syncSecret);
+
       const secret = '{"app":"GoRich","amount":123456}';
-      final enc = await VaultCrypto.encryptWithPassword(secret, 'pin1234');
-      final dec = await VaultCrypto.decryptWithPassword(enc, 'pin1234');
+      final enc =
+          await VaultCrypto.encryptWithPassword(secret, phoneA.syncSecret);
+      final dec =
+          await VaultCrypto.decryptWithPassword(enc, phoneB.syncSecret);
       expect(dec, secret);
     });
   });
