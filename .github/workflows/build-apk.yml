@@ -82,9 +82,9 @@ jobs:
                       "def keystorePropertiesFile = rootProject.file('key.properties')\n"
                       "if (keystorePropertiesFile.exists()) {\n"
                       "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
-                      "}\n\n"
+                      "}\n\nandroid {"
                   )
-                  g = props_snippet + g
+                  g = g.replace('android {', props_snippet, 1)
                   sign_block = (
                       "    signingConfigs {\n"
                       "        release {\n"
