@@ -1,21 +1,108 @@
 import 'dart:convert';
 import 'dart:math';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
+import 'dart:io';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../formatters.dart';
 import '../models.dart';
 
 class AppDb {
   static const _uuid = Uuid();
+  static Future<bool> secureDatabaseExists() async =>
+      databaseExists(p.join(await getDatabasesPath(), 'gorich_secure.db'));
+
+  AppDb(this._password);
+  final String _password;
   Database? _db;
+  static const tables = [
+    'family_profile',
+    'goals',
+    'recurring_rules',
+    'transactions',
+    'chat_notes'
+  ];
+
+  Future<void> _migrate(String source, String target) async {
+    final temp = '$target.pending';
+    await deleteDatabase(temp);
+    final old = await openDatabase(source, readOnly: true);
+    try {
+      final version = await old.getVersion();
+      if (version < 1 || version > 3) throw StateError('Unknown schema');
+      final copy = await openDatabase(temp, password: _password, version: 3,
+          onCreate: (out, _) async {
+        await _createSchema(out);
+        for (final table in tables) {
+          final rows = await old.query(table);
+          for (final row in rows) {
+            if (version < 2 &&
+                table == 'recurring_rules' &&
+                row['tx_type'] == 1) {
+              continue;
+            }
+            final values = Map<String, Object?>.from(row);
+            if (table == 'family_profile') {
+              values.putIfAbsent('room_pin', () => '1234');
+              values.putIfAbsent('payday_1', () => 25);
+              values.putIfAbsent('salary_0', () => 6500000);
+              values.putIfAbsent('salary_1', () => 5500000);
+            }
+            await out.insert(table, values);
+          }
+        }
+      });
+      await copy.close();
+      final check =
+          await openDatabase(temp, password: _password, readOnly: true);
+      try {
+        if ((await check.rawQuery('PRAGMA integrity_check'))
+                    .single
+                    .values
+                    .first !=
+                'ok' ||
+            (await check.query('family_profile', where: 'id=1')).length != 1) {
+          throw StateError('Migration verification failed');
+        }
+        for (final table in tables) {
+          final filter = version < 2 && table == 'recurring_rules'
+              ? ' WHERE tx_type != 1'
+              : '';
+          final count =
+              (await old.rawQuery('SELECT COUNT(*) FROM $table$filter'))
+                  .single
+                  .values
+                  .first;
+          if (count !=
+              (await check.rawQuery('SELECT COUNT(*) FROM $table'))
+                  .single
+                  .values
+                  .first) {
+            throw StateError('Incomplete copy');
+          }
+        }
+      } finally {
+        await check.close();
+      }
+    } finally {
+      await old.close();
+    }
+    await File(temp).rename(target);
+  }
 
   Future<Database> get db async {
     if (_db != null) return _db!;
     final dir = await getDatabasesPath();
-    final dbPath = p.join(dir, 'gorich_v1.db');
+    final legacy = p.join(dir, 'gorich_v1.db');
+    final dbPath = p.join(dir, 'gorich_secure.db');
+    final migrating =
+        await databaseExists(legacy) && !await databaseExists(dbPath);
+    if (migrating) {
+      await _migrate(legacy, dbPath);
+    }
     _db = await openDatabase(
       dbPath,
+      password: _password,
       version: 3,
       onCreate: (database, version) async {
         await _createSchema(database);
@@ -37,6 +124,10 @@ class AppDb {
         }
       },
     );
+    if (migrating) {
+      await _db!.query('family_profile', limit: 1);
+      await deleteDatabase(legacy);
+    }
     return _db!;
   }
 
@@ -144,7 +235,9 @@ class AppDb {
     final devId = _uuid.v4().substring(0, 8);
     final rng = Random.secure();
     final roomId = 'GR-${(100000 + rng.nextInt(900000))}';
-    final roomPin = '${1000 + rng.nextInt(9000)}';
+    final roomPin = List.generate(32, (_) => rng.nextInt(16).toRadixString(16))
+        .join()
+        .toUpperCase();
 
     await d.insert(
       'family_profile',
@@ -224,23 +317,206 @@ class AppDb {
 
     final demoRows = <TxItem>[
       // Bulan lalu
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: 1, amount: 6500000, description: 'Gaji bulan lalu', txDate: '$prevYm-05', category: 'Gaji', scope: 'bersama', createdAt: lastSync - 900000, updatedAt: lastSync - 900000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 1, txType: 1, amount: 5500000, description: 'Gaji bulan lalu', txDate: '$prevYm-05', category: 'Gaji', scope: 'bersama', createdAt: lastSync - 890000, updatedAt: lastSync - 890000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 1200000, description: 'Cicilan rumah / kos', txDate: '$prevYm-12', category: 'Tagihan', scope: 'bersama', createdAt: lastSync - 850000, updatedAt: lastSync - 850000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 1, txType: -1, amount: 650000, description: 'Listrik & internet', txDate: '$prevYm-12', category: 'Tagihan', scope: 'bersama', createdAt: lastSync - 840000, updatedAt: lastSync - 840000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 1, txType: -1, amount: 1400000, description: 'Belanja bulanan', txDate: '$prevYm-15', category: 'Belanja', scope: 'bersama', createdAt: lastSync - 830000, updatedAt: lastSync - 830000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 450000, description: 'Makan & kopi bulan lalu', txDate: '$prevYm-20', category: 'Makan & Minum', scope: 'bersama', createdAt: lastSync - 820000, updatedAt: lastSync - 820000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: 2, amount: 1500000, description: 'Nabung dana darurat', txDate: '$prevYm-20', category: 'Tabungan', scope: 'bersama', goalId: g2, createdAt: lastSync - 810000, updatedAt: lastSync - 810000, syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: 1,
+          amount: 6500000,
+          description: 'Gaji bulan lalu',
+          txDate: '$prevYm-05',
+          category: 'Gaji',
+          scope: 'bersama',
+          createdAt: lastSync - 900000,
+          updatedAt: lastSync - 900000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 1,
+          txType: 1,
+          amount: 5500000,
+          description: 'Gaji bulan lalu',
+          txDate: '$prevYm-05',
+          category: 'Gaji',
+          scope: 'bersama',
+          createdAt: lastSync - 890000,
+          updatedAt: lastSync - 890000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 1200000,
+          description: 'Cicilan rumah / kos',
+          txDate: '$prevYm-12',
+          category: 'Tagihan',
+          scope: 'bersama',
+          createdAt: lastSync - 850000,
+          updatedAt: lastSync - 850000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 1,
+          txType: -1,
+          amount: 650000,
+          description: 'Listrik & internet',
+          txDate: '$prevYm-12',
+          category: 'Tagihan',
+          scope: 'bersama',
+          createdAt: lastSync - 840000,
+          updatedAt: lastSync - 840000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 1,
+          txType: -1,
+          amount: 1400000,
+          description: 'Belanja bulanan',
+          txDate: '$prevYm-15',
+          category: 'Belanja',
+          scope: 'bersama',
+          createdAt: lastSync - 830000,
+          updatedAt: lastSync - 830000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 450000,
+          description: 'Makan & kopi bulan lalu',
+          txDate: '$prevYm-20',
+          category: 'Makan & Minum',
+          scope: 'bersama',
+          createdAt: lastSync - 820000,
+          updatedAt: lastSync - 820000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: 2,
+          amount: 1500000,
+          description: 'Nabung dana darurat',
+          txDate: '$prevYm-20',
+          category: 'Tabungan',
+          scope: 'bersama',
+          goalId: g2,
+          createdAt: lastSync - 810000,
+          updatedAt: lastSync - 810000,
+          syncedAt: lastSync),
       // Bulan ini
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: 1, amount: 6500000, description: 'Gaji bulanan Ayah', txDate: d3, category: 'Gaji', scope: 'bersama', createdAt: lastSync - 500000, updatedAt: lastSync - 500000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 1, txType: 1, amount: 5500000, description: 'Gaji bulanan Ibu', txDate: d3, category: 'Gaji', scope: 'bersama', createdAt: lastSync - 490000, updatedAt: lastSync - 490000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 1200000, description: 'Cicilan rumah / kos', txDate: d2, category: 'Tagihan', scope: 'bersama', recId: 'fix2', createdAt: lastSync - 400000, updatedAt: lastSync - 400000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 1, txType: -1, amount: 1650000, description: 'Belanja bulanan & pasar', txDate: y, category: 'Belanja', scope: 'bersama', createdAt: lastSync - 300000, updatedAt: lastSync - 300000, syncedAt: lastSync),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: 2, amount: 2500000, description: 'Nabung liburan keluarga', txDate: y, category: 'Tabungan', scope: 'bersama', goalId: g1, createdAt: lastSync - 200000, updatedAt: lastSync - 200000, syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: 1,
+          amount: 6500000,
+          description: 'Gaji bulanan Ayah',
+          txDate: d3,
+          category: 'Gaji',
+          scope: 'bersama',
+          createdAt: lastSync - 500000,
+          updatedAt: lastSync - 500000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 1,
+          txType: 1,
+          amount: 5500000,
+          description: 'Gaji bulanan Ibu',
+          txDate: d3,
+          category: 'Gaji',
+          scope: 'bersama',
+          createdAt: lastSync - 490000,
+          updatedAt: lastSync - 490000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 1200000,
+          description: 'Cicilan rumah / kos',
+          txDate: d2,
+          category: 'Tagihan',
+          scope: 'bersama',
+          recId: 'fix2',
+          createdAt: lastSync - 400000,
+          updatedAt: lastSync - 400000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 1,
+          txType: -1,
+          amount: 1650000,
+          description: 'Belanja bulanan & pasar',
+          txDate: y,
+          category: 'Belanja',
+          scope: 'bersama',
+          createdAt: lastSync - 300000,
+          updatedAt: lastSync - 300000,
+          syncedAt: lastSync),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: 2,
+          amount: 2500000,
+          description: 'Nabung liburan keluarga',
+          txDate: y,
+          category: 'Tabungan',
+          scope: 'bersama',
+          goalId: g1,
+          createdAt: lastSync - 200000,
+          updatedAt: lastSync - 200000,
+          syncedAt: lastSync),
       // 3 transaksi lokal baru (belum disinkronkan = Rp325.000)
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 120000, description: 'Kopi & sarapan pagi', txDate: t, category: 'Makan & Minum', scope: 'bersama', createdAt: now - 90000, updatedAt: now - 90000, syncedAt: null),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 95000, description: 'Jajan makan siang', txDate: t, category: 'Makan & Minum', scope: 'bersama', createdAt: now - 60000, updatedAt: now - 60000, syncedAt: null),
-      TxItem(id: _uuid.v4(), deviceId: devId, person: 0, txType: -1, amount: 110000, description: 'Kopi sore & bensin', txDate: t, category: 'Makan & Minum', scope: 'bersama', createdAt: now - 30000, updatedAt: now - 30000, syncedAt: null),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 120000,
+          description: 'Kopi & sarapan pagi',
+          txDate: t,
+          category: 'Makan & Minum',
+          scope: 'bersama',
+          createdAt: now - 90000,
+          updatedAt: now - 90000,
+          syncedAt: null),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 95000,
+          description: 'Jajan makan siang',
+          txDate: t,
+          category: 'Makan & Minum',
+          scope: 'bersama',
+          createdAt: now - 60000,
+          updatedAt: now - 60000,
+          syncedAt: null),
+      TxItem(
+          id: _uuid.v4(),
+          deviceId: devId,
+          person: 0,
+          txType: -1,
+          amount: 110000,
+          description: 'Kopi sore & bensin',
+          txDate: t,
+          category: 'Makan & Minum',
+          scope: 'bersama',
+          createdAt: now - 30000,
+          updatedAt: now - 30000,
+          syncedAt: null),
     ];
     for (final tx in demoRows) {
       await d.insert('transactions', tx.toMap());

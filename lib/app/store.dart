@@ -33,7 +33,6 @@ class GoRichStore extends ChangeNotifier {
   GoRichStore(this.db);
 
   bool get isPeerOnline => lanSync.isPeerOnline;
-  bool get isInviting => lanSync.inviting;
 
   List<TxItem> get unsyncedRows => rows.where((r) => r.isUnsynced).toList();
   int get pendingCount => unsyncedRows.length;
@@ -162,66 +161,13 @@ class GoRichStore extends ChangeNotifier {
     _triggerBackgroundPush();
   }
 
-  // ---- 1-Click Wi-Fi Pairing & Manual Code Pairing ----
-
-  Future<void> toggleOneClickInvite() async {
-    if (lanSync.inviting) {
-      lanSync.stopInviteBroadcast();
-      notifyListeners();
-      return;
-    }
-    if (!lanSync.isRunning) await startAutoWifiSync();
-    await lanSync.startInviteBroadcast(db, () => notifyListeners());
-    notifyListeners();
-  }
-
-  Future<DiscoveredInvite?> findPartnerInvite() async {
-    return await lanSync.listenForInvite(timeout: const Duration(seconds: 6));
-  }
-
-  Future<int> acceptDiscoveredInvite({
-    required DiscoveredInvite invite,
-    required int role,
-    required bool clearLocalData,
-  }) async {
-    await db.joinPartnerRoom(
-      roomId: invite.roomId,
-      roomPin: invite.roomPin,
-      role: role,
-      clearLocalData: clearLocalData,
-    );
-    await reload();
-    activePerson = role;
-    await startAutoWifiSync();
-
-    // Immediately pull partner's data over Wi-Fi!
-    if (invite.port > 0) {
-      syncingNow = true;
-      notifyListeners();
-      try {
-        final merged = await lanSync.syncWithPeer(
-          db,
-          invite.ip,
-          invite.port,
-          profile.syncSecret,
-        );
-        await reload();
-        return merged;
-      } finally {
-        syncingNow = false;
-        notifyListeners();
-      }
-    }
-    return 0;
-  }
-
   Future<String?> joinPartnerRoom({
     required String rawCode,
     required int role,
     required bool clearLocalData,
   }) async {
     final cleaned = rawCode.trim().toUpperCase().replaceAll(' ', '');
-    final m = RegExp(r'^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,8})$')
+    final m = RegExp(r'^(GR-?[A-Z0-9]{4,10})[-:]([A-Z0-9]{4,32})$')
         .firstMatch(cleaned);
     if (m == null) {
       return 'Format kode tidak valid. Contoh: GR-482910-4829';

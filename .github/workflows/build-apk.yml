@@ -49,6 +49,7 @@ jobs:
           manifest_path = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           txt = manifest_path.read_text(encoding='utf-8')
           txt = re.sub(r'android:label="[^"]+"', 'android:label="GoRich"', txt)
+          txt = txt.replace('<application', '<application android:allowBackup="false"', 1)
           perms = [
               'android.permission.INTERNET',
               'android.permission.ACCESS_NETWORK_STATE',

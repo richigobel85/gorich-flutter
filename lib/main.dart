@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'app/store.dart';
 import 'app/theme.dart';
-import 'core/db/app_db.dart';
+import 'app/access_gate.dart';
 import 'core/formatters.dart';
 import 'ui/sync_sheet.dart';
 import 'ui/tabs/analisis_tab.dart';
@@ -12,45 +12,12 @@ import 'ui/tabs/pengaturan_tab.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const GoRichApp());
+  runApp(AccessGate(builder: (store) => GoRichApp(store)));
 }
 
-class GoRichApp extends StatefulWidget {
-  const GoRichApp({super.key});
-
-  @override
-  State<GoRichApp> createState() => _GoRichAppState();
-}
-
-class _GoRichAppState extends State<GoRichApp> with WidgetsBindingObserver {
-  late final GoRichStore _store;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _store = GoRichStore(AppDb());
-    _store.init();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_store.ready) return;
-    if (state == AppLifecycleState.resumed) {
-      _store.startAutoWifiSync();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
-      _store.pauseAutoWifiSync();
-    }
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _store.lanSync.stopAll();
-    _store.dispose();
-    super.dispose();
-  }
+class GoRichApp extends StatelessWidget {
+  const GoRichApp(this._store, {super.key});
+  final GoRichStore _store;
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +142,9 @@ class _HomeShell extends StatelessWidget {
               decoration: BoxDecoration(
                 color: pend > 0
                     ? (dark ? const Color(0xFF2B2411) : const Color(0xFFFFF8E1))
-                    : (dark ? const Color(0xFF113026) : const Color(0xFFEAF7F1)),
+                    : (dark
+                        ? const Color(0xFF113026)
+                        : const Color(0xFFEAF7F1)),
                 border: Border(
                   top: BorderSide(
                       color: Theme.of(context)

@@ -22,42 +22,16 @@ class DiscoveredPeer {
   });
 }
 
-class DiscoveredInvite {
-  final String roomId;
-  final String roomPin;
-  final String name0;
-  final String name1;
-  final String ip;
-  final int port;
-
-  const DiscoveredInvite({
-    required this.roomId,
-    required this.roomPin,
-    required this.name0,
-    required this.name1,
-    required this.ip,
-    required this.port,
-  });
-}
-
-/// Zero-server Peer-to-Peer Automatic Wi-Fi / Hotspot Sync & 1-Click Pairing.
-/// Both phones act as equal peers on the same Wi-Fi:
-/// - Automatically discover each other via UDP broadcast
-/// - Automatically sync encrypted AES-256-GCM snapshots whenever data changes
-/// - 1-click "Undang" + "Hubungkan" pairing with zero typing!
 class LanSyncService {
   static const int syncUdpPort = 47892;
-  static const int inviteUdpPort = 47893;
 
   HttpServer? _server;
   RawDatagramSocket? _udpSocket;
   Timer? _beaconTimer;
-  Timer? _inviteTimer;
 
   bool _syncInProgress = false;
   int _lastAutoSyncAt = 0;
   DiscoveredPeer? lastSeenPeer;
-  bool inviting = false;
 
   String? _myIp;
   int? _myPort;
@@ -132,7 +106,7 @@ class LanSyncService {
         } catch (e) {
           req.response
             ..statusCode = HttpStatus.unauthorized
-            ..write('Sync auth error: $e');
+            ..write('Sync failed');
         } finally {
           await req.response.close();
         }
@@ -273,100 +247,6 @@ class LanSyncService {
     }
   }
 
-  /// HP 1: Broadcasts a temporary 2-minute 1-click pairing invitation on the local Wi-Fi.
-  Future<void> startInviteBroadcast(AppDb db, void Function() onEnded) async {
-    stopInviteBroadcast();
-    inviting = true;
-    final prof = await db.getProfile();
-    final ip = (await getLocalIp()) ?? _myIp ?? '127.0.0.1';
-    final port = _myPort ?? 0;
-
-    RawDatagramSocket? sock;
-    try {
-      sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-      sock.broadcastEnabled = true;
-      final payload = utf8.encode(jsonEncode({
-        'app': 'GoRichInvite',
-        'roomId': prof.roomId,
-        'roomPin': prof.roomPin,
-        'name0': prof.name0,
-        'name1': prof.name1,
-        'ip': ip,
-        'port': port,
-      }));
-
-      var ticks = 0;
-      void pulse() {
-        ticks++;
-        if (ticks > 120 || !inviting) {
-          stopInviteBroadcast();
-          sock?.close();
-          onEnded();
-          return;
-        }
-        _sendBroadcast(sock!, ip, payload, inviteUdpPort);
-      }
-
-      pulse();
-      _inviteTimer = Timer.periodic(const Duration(seconds: 1), (_) => pulse());
-    } catch (_) {
-      inviting = false;
-      sock?.close();
-    }
-  }
-
-  void stopInviteBroadcast() {
-    inviting = false;
-    _inviteTimer?.cancel();
-    _inviteTimer = null;
-  }
-
-  /// HP 2: Listens for HP 1's 1-click invitation on the same Wi-Fi (no typing needed!).
-  Future<DiscoveredInvite?> listenForInvite({
-    Duration timeout = const Duration(seconds: 6),
-  }) async {
-    RawDatagramSocket? sock;
-    try {
-      sock = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
-        inviteUdpPort,
-        reuseAddress: true,
-      );
-      final completer = Completer<DiscoveredInvite?>();
-      final timer = Timer(timeout, () {
-        if (!completer.isCompleted) completer.complete(null);
-      });
-
-      sock.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final dg = sock?.receive();
-        if (dg == null) return;
-        try {
-          final msg = jsonDecode(utf8.decode(dg.data)) as Map<String, dynamic>;
-          if (msg['app'] == 'GoRichInvite' && !completer.isCompleted) {
-            timer.cancel();
-            completer.complete(DiscoveredInvite(
-              roomId: (msg['roomId'] as String?) ?? '',
-              roomPin: (msg['roomPin'] as String?) ?? '',
-              name0: (msg['name0'] as String?) ?? 'Ayah',
-              name1: (msg['name1'] as String?) ?? 'Ibu',
-              ip: (msg['ip'] as String?) ?? dg.address.address,
-              port: (msg['port'] as int?) ?? 0,
-            ));
-          }
-        } catch (_) {}
-      });
-
-      final found = await completer.future;
-      timer.cancel();
-      return found;
-    } catch (_) {
-      return null;
-    } finally {
-      sock?.close();
-    }
-  }
-
   Future<int> syncWithPeer(
     AppDb db,
     String ip,
@@ -403,7 +283,6 @@ class LanSyncService {
   }
 
   Future<void> stopAll() async {
-    stopInviteBroadcast();
     _beaconTimer?.cancel();
     _beaconTimer = null;
     _udpSocket?.close();
