@@ -1,0 +1,44 @@
+name: GoRich 1.5.0 Android QA
+on:
+  push:
+    branches: [codex/keamanan-lokal]
+    paths: ['lib/**', 'pubspec.yaml', '.github/workflows/qa-apk.yml', 'test/**', 'tool/qa-setup.sh']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - run: bash tool/qa-setup.sh
+      - run: flutter analyze && flutter test
+      - name: Build isolated test version
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk GoRich-1.5.0-Uji.apk
+          apk=GoRich-1.5.0-Uji.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" > manifest.txt
+          head -1 manifest.txt
+          grep -q "name='com.gorich.qa.gorich_app'.*versionCode='6'.*versionName='1.5.0'" manifest.txt
+          sha256sum "$apk" | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoRich-1.5.0-Uji
+          path: |
+            GoRich-1.5.0-Uji.apk
+            SHA256SUMS
+          retention-days: 14
